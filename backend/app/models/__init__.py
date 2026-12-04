@@ -140,3 +140,66 @@ class ExternalCache(Base):
     cache_key: Mapped[str] = mapped_column(String(64), primary_key=True)
     response: Mapped[dict] = mapped_column(JSONB)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class ExpenseCategory(enum.StrEnum):
+    transport = "transport"
+    accommodation = "accommodation"
+    food = "food"
+    activities = "activities"
+    shopping = "shopping"
+    other = "other"
+
+
+expense_category_enum = ENUM(ExpenseCategory, name="expense_category", create_type=False)
+
+
+class TripInvitation(Base):
+    __tablename__ = "trip_invitations"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    trip_id: Mapped[int] = mapped_column(ForeignKey("trips.id", ondelete="CASCADE"))
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    role: Mapped[TripRole] = mapped_column(trip_role_enum)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class BudgetPlan(Base):
+    __tablename__ = "budget_plans"
+
+    trip_id: Mapped[int] = mapped_column(ForeignKey("trips.id", ondelete="CASCADE"), primary_key=True)
+    category: Mapped[ExpenseCategory] = mapped_column(expense_category_enum, primary_key=True)
+    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+
+
+class Expense(Base):
+    __tablename__ = "expenses"
+    __table_args__ = (
+        ForeignKeyConstraint(["trip_id", "paid_by"], ["trip_members.trip_id", "trip_members.user_id"]),
+        ForeignKeyConstraint(["activity_id", "trip_id"], ["activities.id", "activities.trip_id"]),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    trip_id: Mapped[int] = mapped_column(ForeignKey("trips.id", ondelete="CASCADE"))
+    paid_by: Mapped[int] = mapped_column(BigInteger)
+    activity_id: Mapped[int | None] = mapped_column(BigInteger)
+    title: Mapped[str] = mapped_column(String(200))
+    category: Mapped[ExpenseCategory] = mapped_column(expense_category_enum)
+    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ExpenseShare(Base):
+    __tablename__ = "expense_shares"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["expense_id", "trip_id"], ["expenses.id", "expenses.trip_id"], ondelete="CASCADE"
+        ),
+        ForeignKeyConstraint(["trip_id", "user_id"], ["trip_members.trip_id", "trip_members.user_id"]),
+    )
+
+    expense_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    trip_id: Mapped[int] = mapped_column(BigInteger)
+    user_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2))
