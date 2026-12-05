@@ -22,6 +22,7 @@ docker compose exec api python -m app.scripts.seed   # демо-данные
 - Документация API (Swagger): http://localhost:8000/docs
 - Проверка: http://localhost:8000/health
 - Демо-вход: `demo@triply.ru` / `demo12345`
+- Повторный запуск seed сохраняет демо-поездку. Для явного сброса используйте `docker compose exec api python -m app.scripts.seed --reset`.
 
 ## Запуск без Docker
 

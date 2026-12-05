@@ -1,8 +1,9 @@
 """Демо-данные для показа: python -m app.scripts.seed
 
 Создаёт пользователя demo@triply.ru (пароль demo12345) и поездку в Калининград
-с местами и планом по дням. Повторный запуск пересоздаёт демо-поездку."""
+с местами и планом по дням. Для сброса демо-поездки используйте --reset."""
 
+from argparse import ArgumentParser
 from datetime import date, time
 from decimal import Decimal
 
@@ -35,8 +36,12 @@ PLAN = [  # (номер дня, название, место, время, оце
 ]
 
 
-def run() -> None:
-    db = SessionLocal()
+def run(reset: bool = False) -> None:
+    with SessionLocal() as db:
+        seed_demo(db, reset)
+
+
+def seed_demo(db, reset: bool) -> None:
     user = db.scalar(select(User).where(User.email == DEMO_EMAIL))
     if user is None:
         user = User(email=DEMO_EMAIL, password_hash=hash_password(DEMO_PASSWORD), display_name="Демо")
@@ -45,6 +50,9 @@ def run() -> None:
     old = db.scalars(
         select(Trip.id).join(TripMember).where(TripMember.user_id == user.id, Trip.title == "Калининград на майские")
     ).all()
+    if old and not reset:
+        print(f"Демо-поездка уже существует, id={old[0]}")
+        return
     if old:
         db.execute(delete(Trip).where(Trip.id.in_(old)))
 
@@ -106,4 +114,6 @@ def run() -> None:
 
 
 if __name__ == "__main__":
-    run()
+    parser = ArgumentParser(description="Загрузить демо-поездку Triply")
+    parser.add_argument("--reset", action="store_true", help="Пересоздать демо-поездку с её данными")
+    run(parser.parse_args().reset)
