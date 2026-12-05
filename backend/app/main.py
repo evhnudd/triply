@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import auth, budget, geo, members, places, recommendations, trips
+from app.api import auth, budget, geo, members, places, recommendations, routing, trips
 from app.core.config import settings
 from app.core.errors import install_error_handlers
 
@@ -25,7 +25,7 @@ app.add_middleware(
 install_error_handlers(app)
 
 API_PREFIX = "/api/v1"
-for module in (auth, trips, places, geo, members, budget, recommendations):
+for module in (auth, trips, places, geo, members, budget, recommendations, routing):
     app.include_router(module.router, prefix=API_PREFIX)
 
 

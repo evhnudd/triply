@@ -2,6 +2,7 @@ from decimal import ROUND_UP, Decimal
 from math import cos, radians
 
 from app.schemas.recommendations import Package, RecommendationIn, SuggestedDay, SuggestedPlace, Tier
+from app.services.booking import booking_links
 from app.services.budget_math import CENT, ZERO
 from app.services.city_profiles import City
 
@@ -20,9 +21,13 @@ def build_package(data: RecommendationIn, city: City, tier: Tier) -> Package:
     def scaled(value: int) -> Decimal:
         return (Decimal(value) * multiplier).quantize(CENT)
 
+    lodging = data.accommodation_total
+    if lodging is None:
+        lodging = scaled(city.room * (days - 1) * ((people + 1) // 2))
+
     breakdown = {
         "flights": data.flights_total.quantize(CENT),
-        "accommodation": scaled(city.room * (days - 1) * ((people + 1) // 2)),
+        "accommodation": lodging.quantize(CENT),
         "food": scaled(city.food * days * people),
         "transport": scaled(city.transit * days * people),
         "activities": ZERO,
@@ -63,5 +68,5 @@ def build_package(data: RecommendationIn, city: City, tier: Tier) -> Package:
 
     return Package(
         tier=tier, total=sum(breakdown.values(), ZERO), reserve=reserve,
-        shortfall=shortfall, breakdown=breakdown, days=schedule,
+        shortfall=shortfall, breakdown=breakdown, days=schedule, booking=booking_links(data),
     )

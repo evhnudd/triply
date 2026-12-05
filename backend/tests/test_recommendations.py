@@ -52,3 +52,25 @@ def test_recommendation_rejects_over_budget_and_bad_inputs(client, auth):
     assert response.json()["code"] == "over_budget"
     assert client.get(f"{API}/trips", headers=auth).json() == []
     assert client.post(f"{API}/recommendations", json=TRIP).status_code == 401
+
+
+def test_booking_links_and_actual_hotel_quote(client, auth):
+    data = {**TRIP, "accommodation_total": "12345.67"}
+    links = client.post(f"{API}/recommendations/booking", headers=auth, json=data).json()
+    assert links["flights"] == "https://www.aviasales.ru/search/MOW0105KGD04052"
+    assert links["flights_prefilled"] is True
+    assert "checkinDate=2027-05-01" in links["hotels"]
+    packages = client.post(f"{API}/recommendations", headers=auth, json=data).json()
+    assert all(package["breakdown"]["accommodation"] == "12345.67" for package in packages)
+    assert all(package["booking"] == links for package in packages)
+    data["flight_offer_url"] = "https://example.com/flights/123"
+    data["hotel_offer_url"] = "https://example.com/hotels/456"
+    response = client.post(f"{API}/recommendations/apply", headers=auth, json={**data, "tier": "economy"})
+    assert response.status_code == 201, response.text
+    trip = response.json()
+    assert trip["flight_offer_url"] == data["flight_offer_url"]
+    assert trip["hotel_offer_url"] == data["hotel_offer_url"]
+    response = client.patch(f"{API}/trips/{trip['id']}", headers=auth, json={"hotel_offer_url": None})
+    assert response.json()["hotel_offer_url"] is None
+    response = client.patch(f"{API}/trips/{trip['id']}", headers=auth, json={"hotel_offer_url": "javascript:alert(1)"})
+    assert response.status_code == 422

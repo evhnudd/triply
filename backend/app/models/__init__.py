@@ -69,6 +69,8 @@ class Trip(Base):
     end_date: Mapped[date] = mapped_column(Date)
     travelers_count: Mapped[int] = mapped_column(SmallInteger, default=1)
     budget_limit: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    flight_offer_url: Mapped[str | None] = mapped_column(String(2083))
+    hotel_offer_url: Mapped[str | None] = mapped_column(String(2083))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

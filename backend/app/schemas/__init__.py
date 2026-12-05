@@ -2,7 +2,7 @@ from datetime import date, datetime, time
 from decimal import Decimal
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, HttpUrl, model_validator
 
 from app.models import PlaceCategory, TripRole
 
@@ -72,6 +72,8 @@ class TripCreate(_TripDates):
     end_date: date
     travelers_count: int = Field(default=1, ge=1, le=20)
     budget_limit: Money | None = None
+    flight_offer_url: HttpUrl | None = None
+    hotel_offer_url: HttpUrl | None = None
 
 
 class TripUpdate(_TripDates):
@@ -84,6 +86,8 @@ class TripUpdate(_TripDates):
     end_date: date | None = None
     travelers_count: int | None = Field(default=None, ge=1, le=20)
     budget_limit: Money | None = None
+    flight_offer_url: HttpUrl | None = None
+    hotel_offer_url: HttpUrl | None = None
 
 
 class TripOut(ORM):
@@ -97,6 +101,8 @@ class TripOut(ORM):
     end_date: date
     travelers_count: int
     budget_limit: MoneyOut | None
+    flight_offer_url: HttpUrl | None
+    hotel_offer_url: HttpUrl | None
     created_at: datetime
 
 

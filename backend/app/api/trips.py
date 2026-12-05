@@ -71,7 +71,8 @@ def list_trips(user: CurrentUser, db: DbSession):
     summary="Создать поездку (дни создаются автоматически)",
 )
 def create_trip(data: TripCreate, user: CurrentUser, db: DbSession):
-    trip = Trip(**data.model_dump())
+    trip = Trip(**data.model_dump(mode="json", include={"flight_offer_url", "hotel_offer_url"}),
+                **data.model_dump(exclude={"flight_offer_url", "hotel_offer_url"}))
     db.add(trip)
     db.flush()
     db.add(TripMember(trip_id=trip.id, user_id=user.id, role=TripRole.owner))
@@ -94,7 +95,7 @@ def update_trip(data: TripUpdate, access: OwnerAccess, db: DbSession):
             raise ApiError(422, "validation_error", f"Поле {field} не может быть пустым")
     old_dates = (trip.start_date, trip.end_date)
     for field, value in changes.items():
-        setattr(trip, field, value)
+        setattr(trip, field, str(value) if field in {"flight_offer_url", "hotel_offer_url"} and value else value)
     if trip.end_date < trip.start_date or (trip.end_date - trip.start_date).days >= 60:
         raise ApiError(422, "validation_error", "Некорректные даты поездки")
     if (trip.start_date, trip.end_date) != old_dates:
