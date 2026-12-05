@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:5173,http://localhost:3000"
 
     photon_url: str = "https://photon.komoot.io"
+    routing_url: str = "https://routing.openstreetmap.de"
     geo_user_agent: str = "Triply student project (MIREA)"
     geo_timeout_seconds: float = 5.0
     geo_cache_days: int = 30

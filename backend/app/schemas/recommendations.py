@@ -1,7 +1,7 @@
 from datetime import date
 from typing import Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, HttpUrl, model_validator
 
 from app.schemas import MAX_TRIP_DAYS, Money, MoneyOut
 
@@ -17,6 +17,9 @@ class RecommendationIn(BaseModel):
     origin: str = Field(min_length=1, max_length=100)
     budget_limit: Money
     flights_total: Money = Field(description="Общая стоимость билетов туда и обратно для всех участников")
+    accommodation_total: Money | None = Field(default=None, description="Стоимость жилья за весь срок для всех")
+    flight_offer_url: HttpUrl | None = None
+    hotel_offer_url: HttpUrl | None = None
     interests: set[Interest] = Field(default_factory=set)
 
     @model_validator(mode="after")
@@ -43,6 +46,12 @@ class SuggestedDay(BaseModel):
     places: list[SuggestedPlace]
 
 
+class BookingLinks(BaseModel):
+    flights: str
+    flights_prefilled: bool
+    hotels: str
+
+
 class Package(BaseModel):
     tier: Tier
     total: MoneyOut
@@ -50,3 +59,4 @@ class Package(BaseModel):
     shortfall: MoneyOut
     breakdown: dict[str, MoneyOut]
     days: list[SuggestedDay]
+    booking: BookingLinks

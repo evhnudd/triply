@@ -18,7 +18,8 @@ from app.models import (
     TripRole,
 )
 from app.schemas import TripDetail
-from app.schemas.recommendations import ApplyIn, Package, RecommendationIn
+from app.schemas.recommendations import ApplyIn, BookingLinks, Package, RecommendationIn
+from app.services.booking import booking_links
 from app.services.city_profiles import CITIES, City
 from app.services.recommender import TIERS, build_package
 from app.services.trips import create_days
@@ -38,6 +39,12 @@ def cities(user: CurrentUser):
     return list(CITIES)
 
 
+@router.post("/recommendations/booking", response_model=BookingLinks)
+def booking(data: RecommendationIn, user: CurrentUser):
+    city_for(data.destination_name)
+    return booking_links(data)
+
+
 @router.post("/recommendations", response_model=list[Package])
 def recommendations(data: RecommendationIn, user: CurrentUser):
     city = city_for(data.destination_name)
@@ -55,6 +62,8 @@ def apply_package(data: ApplyIn, user: CurrentUser, db: DbSession):
         title=f"Поездка в {data.destination_name}"[:120], destination_name=data.destination_name,
         description=f"Город отправления — {data.origin}",
         start_date=data.start_date, end_date=data.end_date, travelers_count=data.travelers_count,
+        flight_offer_url=str(data.flight_offer_url) if data.flight_offer_url else None,
+        hotel_offer_url=str(data.hotel_offer_url) if data.hotel_offer_url else None,
         budget_limit=data.budget_limit, center_lat=Decimal(str(city.latitude)), center_lng=Decimal(str(city.longitude)),
     )
     db.add(trip)
