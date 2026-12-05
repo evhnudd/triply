@@ -1,0 +1,254 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useParams } from 'react-router-dom'
+import { MapContainer, Marker, Polyline, Popup, TileLayer, useMap, useMapEvents } from 'react-leaflet'
+import L from 'leaflet'
+import { ArrowLeft, CalendarDays, Check, Clock3, MapPin, Plus, Search, Trash2, Users, X } from 'lucide-react'
+import { api, assetUrl } from '../lib/api'
+import { categoryLabel, formatDateRange, tripImage } from '../lib/format'
+import Header from '../components/Header'
+import TripFormModal from '../components/TripFormModal'
+import TripBudget from '../components/TripBudget'
+import TripMembers, { roles } from '../components/TripMembers'
+
+const markerIcon = L.divIcon({ className: 'trip-map-marker', html: '<span aria-hidden="true"><i></i></span>', iconSize: [30, 42], iconAnchor: [15, 41] })
+const categoryOptions = ['sight', 'food', 'accommodation', 'transport', 'shopping', 'nature', 'entertainment', 'other']
+
+function MapClick({ onPick }) { useMapEvents({ click: (event) => onPick(event.latlng) }); return null }
+function FitMap({ center, features }) {
+  const map = useMap()
+  const previousGeometry = useRef(null)
+  useEffect(() => {
+    const geometry = JSON.stringify([center, features.map((feature) => feature.geometry.coordinates)])
+    if (previousGeometry.current === geometry) return
+    previousGeometry.current = geometry
+    if (features.length) {
+      const bounds = L.latLngBounds(features.map((f) => [f.geometry.coordinates[1], f.geometry.coordinates[0]]))
+      map.fitBounds(bounds, { padding: [45, 45], maxZoom: 13 })
+    } else if (center) map.setView([center[1], center[0]], 11)
+  }, [map, center, features])
+  return null
+}
+
+export default function TripDetail() {
+  const { tripId } = useParams()
+  const [trip, setTrip] = useState(null)
+  const [geo, setGeo] = useState(null)
+  const [members, setMembers] = useState([])
+  const [budget, setBudget] = useState(null)
+  const loadVersion = useRef(0)
+  const mapDraftVersion = useRef(0)
+  const path = `/trips/${tripId}`
+  const editable = trip && trip.my_role !== 'viewer'
+  const [tab, setTab] = useState('itinerary')
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [query, setQuery] = useState('')
+  const [results, setResults] = useState([])
+  const [searching, setSearching] = useState(false)
+  const [activeDay, setActiveDay] = useState(null)
+  const [visibleDayCount, setVisibleDayCount] = useState(5)
+  const [activityDraft, setActivityDraft] = useState({ title: '', start_time: '', note: '' })
+  const [addingActivity, setAddingActivity] = useState(false)
+  const [placeDraft, setPlaceDraft] = useState(null)
+  const [placeName, setPlaceName] = useState('')
+  const [placeCategory, setPlaceCategory] = useState('sight')
+  const [busy, setBusy] = useState(false)
+  const [editTrip, setEditTrip] = useState(false)
+  const [confirmDialog, setConfirmDialog] = useState(null)
+
+  const load = useCallback(async () => {
+    const version = ++loadVersion.current
+    try {
+      const [detail, mapData, membership, summary, expenses] = await Promise.all([
+        api(path), api(path + '/map'), api(path + '/members'),
+        api(path + '/budget/summary'), api(path + '/budget/expenses'),
+      ])
+      if (version !== loadVersion.current) return
+      setTrip(detail)
+      setGeo(mapData)
+      setMembers(membership)
+      setBudget({ summary, expenses })
+      setActiveDay((previous) => detail.days.some((day) => day.id === previous) ? previous : detail.days[0]?.id ?? null)
+    } catch (e) {
+      if (version !== loadVersion.current) return
+      if (e.status === 401 || e.status === 404) { setTrip(null); setGeo(null); setBudget(null); setMembers([]) }
+      setError(e.message)
+    } finally { if (version === loadVersion.current) setLoading(false) }
+  }, [path])
+  useEffect(() => {
+    load()
+    const refreshVisible = () => { if (!document.hidden) load() }
+    const timer = window.setInterval(refreshVisible, 15000)
+    document.addEventListener('visibilitychange', refreshVisible)
+    return () => {
+      ++loadVersion.current
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', refreshVisible)
+    }
+  }, [load])
+
+  const features = geo?.features || []
+  const center = geo?.center
+  const routes = useMemo(() => (geo?.features || []).reduce((days, feature) => {
+    if (feature.properties.day_id != null) {
+      const [lng, lat] = feature.geometry.coordinates
+      const points = days[feature.properties.day_id] ||= []
+      points.push([lat, lng])
+    }
+    return days
+  }, {}), [geo])
+
+  async function searchPlaces(event) {
+    event?.preventDefault()
+    if (query.trim().length < 3) return
+    setError('')
+    setResults([])
+    setSearching(true)
+    try { setResults(await api(`/geo/search?q=${encodeURIComponent(query.trim())}&limit=7`)) }
+    catch (e) { setError(e.message) }
+    finally { setSearching(false) }
+  }
+
+  async function savePlace(candidate) {
+    setBusy(true)
+    try {
+      await api(`/trips/${tripId}/places`, { method: 'POST', body: JSON.stringify({ name: candidate.name, address: candidate.address, lat: candidate.lat, lng: candidate.lng, category: candidate.category || 'other', source: candidate.source || 'manual', external_id: candidate.external_id || null }) })
+      setResults([]); setQuery(''); setPlaceDraft(null); await load()
+    } catch (e) { setError(e.message) }
+    finally { setBusy(false) }
+  }
+
+  async function pickMapPoint(latlng) {
+    if (!editable) return
+    setError('')
+    const draftId = ++mapDraftVersion.current
+    latlng = latlng.wrap()
+    setPlaceDraft({ id: draftId, lat: latlng.lat, lng: latlng.lng, address: '', category: 'other', source: 'manual', external_id: null })
+    setPlaceName('Новое место')
+    setPlaceCategory('other')
+    setTab('map')
+    try {
+      const found = await api(`/geo/reverse?lat=${latlng.lat}&lng=${latlng.lng}`)
+      if (draftId !== mapDraftVersion.current) return
+      const first = found?.[0]
+      setPlaceDraft((current) => current?.id === draftId ? { ...current, address: first?.address || '', category: first?.category || 'other', source: first?.source || 'manual', external_id: first?.external_id || null } : current)
+      if (first?.name) setPlaceName((current) => current === 'Новое место' ? first.name : current)
+      if (first?.category) setPlaceCategory(first.category)
+    } catch (e) { setError(e.message) }
+  }
+
+  function moveDraftPoint(event) {
+    ++mapDraftVersion.current
+    const { lat, lng } = event.target.getLatLng().wrap()
+    setPlaceDraft((current) => current ? { ...current, lat, lng, source: 'manual', external_id: null } : current)
+  }
+
+  function askConfirm(message, onConfirm) { setConfirmDialog({ message, onConfirm }) }
+
+  async function addPlaceFromMap(event) {
+    event.preventDefault()
+    if (!placeDraft || !placeName.trim()) return
+    await savePlace({ ...placeDraft, name: placeName.trim(), category: placeCategory })
+  }
+
+  async function createActivity(event) {
+    event.preventDefault()
+    if (!activityDraft.title.trim()) return
+    setBusy(true)
+    try {
+      await api(`/trips/${tripId}/activities`, { method: 'POST', body: JSON.stringify({ title: activityDraft.title.trim(), day_id: day.id, place_id: Number(activityDraft.place_id) || null, estimated_cost: activityDraft.estimated_cost || null, start_time: activityDraft.start_time || null, note: activityDraft.note || null }) })
+      setActivityDraft({ title: '', start_time: '', note: '' }); setAddingActivity(false); await load()
+    } catch (e) { setError(e.message) }
+    finally { setBusy(false) }
+  }
+
+  async function reorderActivity(index, offset) {
+    const ids = day.activities.map((activity) => activity.id)
+    const target = index + offset
+    const [id] = ids.splice(index, 1)
+    ids.splice(target, 0, id)
+    setBusy(true)
+    try {
+      await api(path + '/days/' + day.id + '/order', { method: 'PUT', body: JSON.stringify({ activity_ids: ids }) })
+      await load()
+    } catch (e) { setError(e.message) }
+    finally { setBusy(false) }
+  }
+
+  async function toggleActivity(activity) {
+    try { await api(`/trips/${tripId}/activities/${activity.id}`, { method: 'PATCH', body: JSON.stringify({ is_done: !activity.is_done }) }); await load() }
+    catch (e) { setError(e.message) }
+  }
+  async function deleteActivity(activityId) {
+    askConfirm('Удалить эту активность?', async () => {
+      try { await api(`/trips/${tripId}/activities/${activityId}`, { method: 'DELETE' }); await load() }
+      catch (e) { setError(e.message) }
+    })
+  }
+  async function updateTrip(data) {
+    try {
+      await api(`/trips/${tripId}`, { method: 'PATCH', body: JSON.stringify(data) })
+      setEditTrip(false)
+      await load()
+    } catch (e) { setError(e.message); throw e }
+  }
+  async function deleteTrip() {
+    askConfirm('Удалить поездку целиком? Все её дни, места и активности будут удалены.', async () => {
+      try { await api(`/trips/${tripId}`, { method: 'DELETE' }); window.location.href = '/' }
+      catch (e) { setError(e.message) }
+    })
+  }
+  async function deletePlace(placeId) {
+    askConfirm('Удалить место с карты?', async () => {
+      try { await api(`/trips/${tripId}/places/${placeId}`, { method: 'DELETE' }); await load() }
+      catch (e) { setError(e.message) }
+    })
+  }
+
+  if (loading) return <div className="app-shell"><Header /><div className="page-loader"><span className="loader" />Открываем путешествие</div></div>
+  if (error && !trip) return <div className="app-shell"><Header /><main className="page-wrap error-page"><h1>Не удалось открыть поездку</h1><p>{error}</p><Link to="/" className="button button--light">Вернуться к поездкам</Link></main></div>
+  if (!trip) return null
+
+  const day = trip.days.find((item) => item.id === activeDay) || trip.days[0]
+  const visibleDays = trip.days.slice(0, visibleDayCount)
+  const tripCover = trip.cover_image_url ? assetUrl(trip.cover_image_url) : tripImage(trip.destination_name)
+  return <div className="app-shell app-shell--dark">
+    <Header />
+    <main className="trip-detail page-wrap">
+      <Link to="/" className="back-link"><ArrowLeft size={15} /> Все путешествия</Link>
+      <section className="trip-hero" style={{ backgroundImage: `linear-gradient(90deg,rgba(17,22,23,.82),rgba(17,22,23,.18)),url("${tripCover}")` }}>
+        <div className="trip-hero__content"><p className="eyebrow">{trip.destination_name} · YOUR JOURNEY</p><h1>{trip.title}<span>.</span></h1><p>{trip.description || 'Каждое большое путешествие начинается с первой точки.'}</p><div className="trip-hero__meta"><span><CalendarDays size={15} />{formatDateRange(trip.start_date, trip.end_date)}</span><span><Users size={15} />{trip.travelers_count} путешественника</span><span>{trip.days_count || trip.days.length} дней</span>{trip.my_role === 'owner' && <div className="trip-hero__actions"><button className="trip-edit" onClick={() => setEditTrip(true)}>Изменить поездку</button><button className="trip-delete" onClick={deleteTrip}><Trash2 size={14} /> Удалить</button></div>}</div></div>
+      </section>
+      {error && <div className="inline-error">{error}<button onClick={() => setError('')}><X size={14} /></button></div>}
+      <div className="detail-toolbar"><div className="detail-tabs"><button className={tab === 'itinerary' ? 'is-active' : ''} onClick={() => setTab('itinerary')}>План поездки</button><button className={tab === 'map' ? 'is-active' : ''} onClick={() => setTab('map')}>Карта и места</button>
+        <button className={tab === 'members' ? 'is-active' : ''} onClick={() => setTab('members')}>Участники</button>
+        <button className={tab === 'budget' ? 'is-active' : ''} onClick={() => setTab('budget')}>Бюджет</button></div><span className="eyebrow">{roles[trip.my_role]}</span></div>
+
+      {tab === 'members' ? <TripMembers key={tripId} path={path} members={members} owner={trip.my_role === 'owner'} refresh={load} />
+        : tab === 'budget' ? <TripBudget key={tripId} path={path + '/budget'} members={members} activities={[...trip.days.flatMap((day) => day.activities), ...trip.unassigned]} budget={budget} editable={editable} refresh={load} />
+        : tab === 'itinerary' ? <div className="itinerary-layout">
+        <aside className="day-rail"><p className="eyebrow">ITINERARY</p><h2>По дням</h2>{visibleDays.map((item) => <button key={item.id} className={`day-choice ${activeDay === item.id ? 'is-active' : ''}`} onClick={() => setActiveDay(item.id)}><span className="day-choice__number">{String(item.day_number).padStart(2, '0')}</span><span><strong>{item.title || `День ${item.day_number}`}</strong><small>{new Date(`${item.day_date}T00:00:00`).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })}</small></span></button>)}{visibleDayCount < trip.days.length && <button className="day-add-more" onClick={() => { const next = trip.days[visibleDayCount]; setVisibleDayCount((count) => count + 1); if (next) setActiveDay(next.id) }}><Plus size={15} /> Показать ещё день</button>}</aside>
+        <section className="day-content">{day ? <><div className="day-content__heading"><div><p className="eyebrow">DAY {String(day.day_number).padStart(2, '0')} · {new Date(`${day.day_date}T00:00:00`).toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' })}</p><h2>{day.title || `День ${day.day_number}`}</h2></div>{editable && <button className="text-action" onClick={() => setAddingActivity(!addingActivity)}><Plus size={16} /> Добавить план</button>}</div>
+          {editable && addingActivity && <form className="activity-add" onSubmit={createActivity}><input required value={activityDraft.title} onChange={(e) => setActivityDraft({ ...activityDraft, title: e.target.value })} placeholder="Например, прогулка по старому городу" /><input type="time" value={activityDraft.start_time} onChange={(e) => setActivityDraft({ ...activityDraft, start_time: e.target.value })} /><input value={activityDraft.note} onChange={(e) => setActivityDraft({ ...activityDraft, note: e.target.value })} placeholder="Заметка (необязательно)" />
+          <label className="field">Место<select value={activityDraft.place_id || ''} onChange={(e) => setActivityDraft({ ...activityDraft, place_id: e.target.value })}><option value="">Без места</option>{trip.places.map((place) => <option value={place.id} key={place.id}>{place.name}</option>)}</select></label>
+          <label className="field">Оценка, ₽<input type="number" step="0.01" min="0" value={activityDraft.estimated_cost || ''} onChange={(e) => setActivityDraft({ ...activityDraft, estimated_cost: e.target.value })} /></label><button className="button button--light" disabled={busy}>Добавить</button></form>}
+          {day.activities.length ? <div className="activity-list">{day.activities.map((activity, index) => <article className={`activity-row ${activity.is_done ? 'activity-row--done' : ''}`} key={activity.id}><button className="activity-check" onClick={() => toggleActivity(activity)} disabled={!editable} aria-pressed={activity.is_done} aria-label="Отметить выполненным">{activity.is_done && <Check size={14} />}</button><span className="activity-index">{String(index + 1).padStart(2, '0')}</span><div className="activity-main">{activity.start_time && <span className="activity-time"><Clock3 size={13} />{activity.start_time.slice(0, 5)}</span>}<h3>{activity.title}</h3>{activity.note && <p>{activity.note}</p>}</div>{editable && <div className="activity-order">
+            <button type="button" className="icon-button" disabled={busy || index === 0} onClick={() => reorderActivity(index, -1)} aria-label="Поднять активность">↑</button>
+            <button type="button" className="icon-button" disabled={busy || index === day.activities.length - 1} onClick={() => reorderActivity(index, 1)} aria-label="Опустить активность">↓</button>
+            <button className="icon-button activity-delete" onClick={() => deleteActivity(activity.id)} aria-label="Удалить"><Trash2 size={16} /></button></div>}</article>)}</div> : <div className="day-empty"><span>✳</span><h3>День пока свободен</h3>{editable && <button className="text-action" onClick={() => setAddingActivity(true)}><Plus size={15} /> Добавить активность</button>}</div>}
+        </> : <div className="day-empty"><h3>Нет дней в маршруте</h3></div>}</section>
+      </div> : <div className="map-workspace">
+        <aside className="map-sidebar"><div className="map-sidebar__head"><div><p className="eyebrow">YOUR PLACES</p><h2>Точки маршрута</h2></div><span className="place-count">{trip.places.length}</span></div>
+          {editable && <><form className="place-search" onSubmit={searchPlaces}><Search size={17} /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Найти место или адрес" minLength="3" /><button disabled={searching} aria-label="Искать">↵</button></form>
+          {results.length > 0 && <div className="search-results">{results.map((result, index) => <button key={`${result.external_id || result.name}-${index}`} onClick={() => savePlace(result)} disabled={busy}><MapPin size={16} /><span><strong>{result.name}</strong><small>{result.address || categoryLabel(result.category)}</small></span><Plus size={15} /></button>)}</div>}
+          <p className="map-hint">Найди место через поиск или нажми прямо на карту, чтобы добавить точку.</p></>}
+          <div className="place-list">{trip.places.map((place, index) => <article className="place-row" key={place.id}><span className="place-row__number">{String(index + 1).padStart(2, '0')}</span><div><strong>{place.name}</strong><small>{place.address || categoryLabel(place.category)}</small></div>{editable && <button className="icon-button" onClick={() => deletePlace(place.id)} aria-label="Удалить место"><Trash2 size={14} /></button>}</article>)}</div>
+          {editable && placeDraft && <form className="place-draft" onSubmit={addPlaceFromMap}><button type="button" className="place-draft__close" onClick={() => { ++mapDraftVersion.current; setPlaceDraft(null) }}><X size={14} /></button><p className="eyebrow">NEW MAP POINT</p><label className="field">Название<input value={placeName} onChange={(e) => setPlaceName(e.target.value)} required /></label><label className="field">Категория<select value={placeCategory} onChange={(e) => setPlaceCategory(e.target.value)}>{categoryOptions.map((option) => <option value={option} key={option}>{categoryLabel(option)}</option>)}</select></label><button className="button button--light" disabled={busy}>Сохранить точку</button></form>}
+        </aside>
+        <div className="map-canvas"><MapContainer key={tripId} center={center ? [center[1], center[0]] : [46.0, 9.2]} zoom={center ? 11 : 5} scrollWheelZoom className="leaflet-map"><TileLayer attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" /><MapClick onPick={pickMapPoint} /><FitMap center={center} features={features} />{features.map((feature) => <Marker key={`${feature.properties.kind}-${feature.properties.activity_id || feature.properties.place_id}`} position={[feature.geometry.coordinates[1], feature.geometry.coordinates[0]]} icon={markerIcon}><Popup><strong>{feature.properties.title}</strong><br /><small>{feature.properties.place_name}</small></Popup></Marker>)}{editable && placeDraft && <Marker position={[placeDraft.lat, placeDraft.lng]} icon={markerIcon} draggable eventHandlers={{ dragend: moveDraftPoint }}><Popup>Новая точка · можно перетащить</Popup></Marker>}{Object.entries(routes).map(([id, points]) => points.length > 1 && <Polyline key={id} positions={points} pathOptions={{ color: '#e0443e', weight: 3, opacity: .95, dashArray: '7 8' }} />)}</MapContainer><div className="map-overlay-label"><span className="live-dot" /> LIVE ITINERARY MAP</div></div>
+      </div>}
+    </main>
+    {editTrip && <TripFormModal initialTrip={trip} onClose={() => setEditTrip(false)} onCreate={updateTrip} />}
+    {confirmDialog && <div className="modal-backdrop confirm-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setConfirmDialog(null)}><section className="modal-panel confirm-panel" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title"><p className="eyebrow eyebrow--dark">PLEASE CONFIRM</p><h2 id="confirm-title" className="modal-title">Подтверждение</h2><p className="muted confirm-message">{confirmDialog.message}</p><div className="form-actions"><button className="button button--ghost" onClick={() => setConfirmDialog(null)}>Отмена</button><button className="button button--danger" onClick={async () => { const action = confirmDialog.onConfirm; setConfirmDialog(null); await action() }}>Удалить</button></div></section></div>}
+  </div>
+}
