@@ -175,6 +175,26 @@ export default function TripDetail() {
     finally { setBusy(false) }
   }
 
+  async function moveActivity(activity, destination) {
+    setBusy(true)
+    setError('')
+    try {
+      await api(path + '/activities/' + activity.id, {
+        method: 'PATCH', body: JSON.stringify({ day_id: destination ? Number(destination) : null }),
+      })
+      await load()
+    } catch (e) { setError(e.message) }
+    finally { setBusy(false) }
+  }
+
+  function dayPicker(activity) {
+    return <select aria-label={`День активности: ${activity.title}`} value={activity.day_id ?? ''}
+      onChange={(event) => moveActivity(activity, event.target.value)} disabled={busy}>
+      <option value="">Без дня</option>
+      {trip.days.map((item) => <option value={item.id} key={item.id}>{item.title || `День ${item.day_number}`}</option>)}
+    </select>
+  }
+
   async function toggleActivity(activity) {
     try { await api(`/trips/${tripId}/activities/${activity.id}`, { method: 'PATCH', body: JSON.stringify({ is_done: !activity.is_done }) }); await load() }
     catch (e) { setError(e.message) }
@@ -232,11 +252,19 @@ export default function TripDetail() {
           {editable && addingActivity && <form className="activity-add" onSubmit={createActivity}><input required value={activityDraft.title} onChange={(e) => setActivityDraft({ ...activityDraft, title: e.target.value })} placeholder="Например, прогулка по старому городу" /><input type="time" value={activityDraft.start_time} onChange={(e) => setActivityDraft({ ...activityDraft, start_time: e.target.value })} /><input value={activityDraft.note} onChange={(e) => setActivityDraft({ ...activityDraft, note: e.target.value })} placeholder="Заметка (необязательно)" />
           <label className="field">Место<select value={activityDraft.place_id || ''} onChange={(e) => setActivityDraft({ ...activityDraft, place_id: e.target.value })}><option value="">Без места</option>{trip.places.map((place) => <option value={place.id} key={place.id}>{place.name}</option>)}</select></label>
           <label className="field">Оценка, ₽<input type="number" step="0.01" min="0" value={activityDraft.estimated_cost || ''} onChange={(e) => setActivityDraft({ ...activityDraft, estimated_cost: e.target.value })} /></label><button className="button button--light" disabled={busy}>Добавить</button></form>}
-          {day.activities.length ? <div className="activity-list">{day.activities.map((activity, index) => <article className={`activity-row ${activity.is_done ? 'activity-row--done' : ''}`} key={activity.id}><button className="activity-check" onClick={() => toggleActivity(activity)} disabled={!editable} aria-pressed={activity.is_done} aria-label="Отметить выполненным">{activity.is_done && <Check size={14} />}</button><span className="activity-index">{String(index + 1).padStart(2, '0')}</span><div className="activity-main">{activity.start_time && <span className="activity-time"><Clock3 size={13} />{activity.start_time.slice(0, 5)}</span>}<h3>{activity.title}</h3>{activity.note && <p>{activity.note}</p>}</div>{editable && <div className="activity-order">
+          {day.activities.length ? <div className="activity-list">{day.activities.map((activity, index) => <article className={`activity-row ${activity.is_done ? 'activity-row--done' : ''}`} key={activity.id}><button className="activity-check" onClick={() => toggleActivity(activity)} disabled={!editable} aria-pressed={activity.is_done} aria-label="Отметить выполненным">{activity.is_done && <Check size={14} />}</button><span className="activity-index">{String(index + 1).padStart(2, '0')}</span><div className="activity-main">{activity.start_time && <span className="activity-time"><Clock3 size={13} />{activity.start_time.slice(0, 5)}</span>}<h3>{activity.title}</h3>{activity.note && <p>{activity.note}</p>}</div>{editable && <div className="activity-order">{dayPicker(activity)}
             <button type="button" className="icon-button" disabled={busy || index === 0} onClick={() => reorderActivity(index, -1)} aria-label="Поднять активность">↑</button>
             <button type="button" className="icon-button" disabled={busy || index === day.activities.length - 1} onClick={() => reorderActivity(index, 1)} aria-label="Опустить активность">↓</button>
             <button className="icon-button activity-delete" onClick={() => deleteActivity(activity.id)} aria-label="Удалить"><Trash2 size={16} /></button></div>}</article>)}</div> : <div className="day-empty"><span>✳</span><h3>День пока свободен</h3>{editable && <button className="text-action" onClick={() => setAddingActivity(true)}><Plus size={15} /> Добавить активность</button>}</div>}
-        </> : <div className="day-empty"><h3>Нет дней в маршруте</h3></div>}</section>
+        </> : <div className="day-empty"><h3>Нет дней в маршруте</h3></div>}
+          {trip.unassigned.length > 0 && <section className="trip-panel unassigned-activities">
+            <h3>Без дня</h3>
+            {trip.unassigned.map((activity) => <div className="trip-panel-row" key={activity.id}>
+              <strong>{activity.title}</strong>{editable && <>{dayPicker(activity)}
+                <button className="icon-button" onClick={() => deleteActivity(activity.id)} aria-label={`Удалить: ${activity.title}`}><Trash2 size={16} /></button></>}
+            </div>)}
+          </section>}
+        </section>
       </div> : <div className="map-workspace">
         <aside className="map-sidebar"><div className="map-sidebar__head"><div><p className="eyebrow">YOUR PLACES</p><h2>Точки маршрута</h2></div><span className="place-count">{trip.places.length}</span></div>
           {editable && <><form className="place-search" onSubmit={searchPlaces}><Search size={17} /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Найти место или адрес" minLength="3" /><button disabled={searching} aria-label="Искать">↵</button></form>

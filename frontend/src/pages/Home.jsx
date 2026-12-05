@@ -62,7 +62,7 @@ export default function Home() {
             <div className="quick-actions">
               {user ? <button className="quick-action" onClick={() => setModal(true)}><span><Plus /></span><b>Новая<br />поездка</b></button> : <Link className="quick-action" to="/login"><span><Plus /></span><b>Новая<br />поездка</b></Link>}
               {user ? <a className="quick-action" href="#my-trips"><span><Map /></span><b>Мои<br />маршруты</b></a> : <Link className="quick-action" to="/login"><span><Map /></span><b>Мои<br />маршруты</b></Link>}
-              <Link className="quick-action" to={user ? '/' : '/login'}><span><Compass /></span><b>Мои<br />поездки</b></Link>
+              <Link className="quick-action" to="/recommendations"><span><Compass /></span><b>Подбор по<br />бюджету</b></Link>
             </div>
           </div>
         </aside>
