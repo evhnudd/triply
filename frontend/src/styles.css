@@ -1316,3 +1316,114 @@
 .package-card > .button { align-self: start; margin-top: auto; }
 .activity-order select { max-width: 9rem; border-radius: .4rem; padding: .3rem; }
 .unassigned-activities { margin-top: 1.25rem; }
+
+/* Shared surfaces and controls for trip tools. */
+:root {
+  font-family: 'Manrope', 'DM Sans', system-ui, sans-serif;
+  --surface: rgba(248, 245, 255, .94);
+  --surface-soft: rgba(241, 235, 253, .8);
+  --surface-line: rgba(90, 71, 133, .22);
+  --surface-ink: #302748;
+  --surface-muted: #5d5272;
+  --accent: #624497;
+}
+.trip-panel, .trip-detail .itinerary-layout, .trip-detail .map-workspace {
+  color: var(--surface-ink);
+  background: var(--surface);
+  border: 1px solid rgba(255, 255, 255, .85);
+  border-radius: 1.35rem;
+  box-shadow: 0 12px 32px rgba(50, 34, 84, .12);
+}
+.trip-panel h2, .trip-panel h3, .trip-panel h4,
+.trip-detail .day-rail h2, .trip-detail .day-content__heading h2, .trip-detail .map-sidebar h2 {
+  color: var(--surface-ink);
+  line-height: 1.25;
+  letter-spacing: -.025em;
+}
+.trip-panel h2, .trip-detail .map-sidebar h2 { font-size: clamp(1.3rem, 3vw, 1.65rem); }
+.trip-panel h3 { font-size: 1.15rem; }
+.trip-panel p, .trip-panel small { color: var(--surface-muted); line-height: 1.55; }
+.trip-panel .field, .trip-detail .field, .auth-form .field { font-size: .9rem; letter-spacing: 0; }
+.trip-panel input:not([type="checkbox"]), .trip-panel select, .trip-detail .activity-order select {
+  color: var(--surface-ink);
+  background: rgba(255, 255, 255, .8);
+  border: 1px solid var(--surface-line);
+  border-radius: .65rem;
+  min-height: 2.65rem;
+  font-size: .95rem;
+  padding: .55rem .65rem;
+}
+.trip-panel-row, .budget-table th, .budget-table td { border-color: var(--surface-line); }
+.budget-totals div, .trip-detail .day-choice.is-active, .trip-detail .day-empty { background: var(--surface-soft); }
+.trip-panel .text-action, .trip-detail .activity-order .icon-button,
+.trip-detail .place-row .icon-button, .trip-detail .day-content .text-action, .trip-detail .day-add-more {
+  color: var(--accent);
+  font-size: .88rem;
+}
+.trip-panel a.text-action { text-decoration: underline; text-underline-offset: .2em; }
+.trip-panel .button, .trip-detail .button, .auth-submit { font-size: .9rem; letter-spacing: 0; min-height: 2.65rem; }
+.button--primary { background: var(--accent); color: #fff; border-radius: 999px; padding: .7rem 1.05rem; }
+.trip-panel .button--light { background: #f0e9fb; border-color: #e3d8f6; color: #503478; box-shadow: none; }
+.trip-panel .inline-error, .trip-panel .package-shortfall {
+  background: #fcebf0; color: #83364a; border-radius: .7rem; padding: .65rem .85rem;
+}
+.trip-detail .day-rail, .trip-detail .day-choice, .trip-detail .activity-row, .trip-detail .activity-list { border-color: var(--surface-line); }
+.trip-detail .day-choice, .trip-detail .day-choice strong, .trip-detail .activity-main h3, .trip-detail .map-sidebar,
+.trip-detail .map-sidebar .place-row strong, .trip-detail .place-count { color: var(--surface-ink); }
+.trip-detail .day-choice strong, .trip-detail .activity-main h3, .trip-detail .map-sidebar .place-row strong { font-size: 1rem; }
+.trip-detail .day-rail .eyebrow, .trip-detail .day-content .eyebrow, .trip-detail .map-sidebar .eyebrow,
+.trip-detail .day-choice small, .trip-detail .day-choice__number, .trip-detail .activity-time,
+.trip-detail .activity-index, .trip-detail .activity-main p, .trip-detail .map-hint,
+.trip-detail .place-row__number, .trip-detail .place-row small, .trip-detail .day-empty h3 { color: var(--surface-muted); }
+.trip-detail .place-row small, .trip-detail .activity-time, .trip-detail .day-choice small { font-size: .83rem; }
+.trip-detail .activity-check { border-color: var(--accent); }
+.trip-detail .activity-row--done .activity-check { background: var(--accent); color: white; }
+.trip-detail .activity-delete { opacity: 1; }
+.trip-detail .activity-add input, .trip-detail .activity-add select, .trip-detail .place-search, .trip-detail .place-draft input,
+.trip-detail .place-draft select { color: var(--surface-ink); background: rgba(255,255,255,.82); border-color: var(--surface-line); }
+.trip-detail .place-search input { background: transparent; }
+.trip-detail .place-search button, .trip-detail .place-draft__close { color: var(--accent); }
+.trip-detail .place-search input::placeholder { color: var(--surface-muted); }
+.trip-detail .search-results, .trip-detail .place-draft { background: #eee7fa; border-color: var(--surface-line); }
+.trip-detail .place-draft .field, .trip-detail .search-results button, .trip-detail .search-results small { color: var(--surface-ink); }
+.trip-detail .map-overlay-label { background: rgba(250,247,255,.95); color: var(--surface-ink); border-radius: .6rem; font-size: .75rem; }
+.trip-detail .leaflet-popup-content-wrapper, .trip-detail .leaflet-popup-tip { background: #f9f5ff; color: var(--surface-ink); }
+.trip-detail .leaflet-popup-content small { color: var(--surface-muted); }
+.trip-detail .unassigned-activities { padding: 1rem; box-shadow: none; background: var(--surface-soft); }
+.trip-detail .unassigned-activities .trip-panel-row { margin-bottom: 0; padding-bottom: .2rem; }
+.detail-tabs button { font-size: .91rem; }
+.recommendations > section > h2 { color: #fff; text-shadow: 0 1px 5px #4c3a69; }
+.recommendation-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: .65rem; }
+.booking-links { display: flex; flex-wrap: wrap; gap: .65rem; padding-top: 1rem; }
+.booking-links small { flex: 1 1 100%; }
+.route-panel { margin-bottom: 1rem; }
+.route-fields { border: 0; padding: 0; margin: 0; min-width: 0; display: grid; align-items: end; gap: .65rem; grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr)); }
+.route-fields .button { justify-self: start; }
+.route-results { margin-top: 1rem; }
+.route-summary { padding: .85rem 1rem; border-radius: .9rem; background: var(--surface-soft); }
+.route-summary h3, .route-summary p { margin: 0; }
+.route-summary p { margin-top: .35rem; }
+.route-legs { display: grid; gap: .7rem; list-style: none; margin: .8rem 0 0; padding: 0; }
+.route-legs li { padding: .8rem; border: 1px solid var(--surface-line); border-radius: .75rem; background: rgba(255,255,255,.5); }
+.route-legs .is-selected { border-color: var(--accent); }
+.route-leg-heading, .route-legs dl > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .4rem 1rem; }
+.route-legs dl { display: grid; gap: .4rem; margin-block: 0 .6rem; }
+.route-legs dd { margin: 0; font-variant-numeric: tabular-nums; }
+:focus-visible { outline: 2px solid #8161bb; outline-offset: 3px; }
+@media (max-width: 680px) {
+  .trip-detail .activity-row { flex-wrap: wrap; }
+  .trip-detail .activity-order { width: 100%; justify-content: flex-end; }
+  .trip-detail .day-content { padding-inline: 0; }
+}
+.route-map { margin-top: 1rem; }
+.route-map .map-workspace { box-shadow: none; border-color: var(--surface-line); }
+.route-map .map-canvas, .route-map .leaflet-map, .route-map .map-workspace { min-height: 430px; }
+@media (max-width: 680px) {
+  .route-map .map-canvas, .route-map .leaflet-map { min-height: 340px; }
+}
+.trip-bookings { margin-bottom: 1.25rem; }
+.trip-bookings .booking-links { padding-top: 0; }
+.route-leg-heading { align-items: baseline; margin-bottom: .55rem; }
+.route-leg-heading h4 { margin: 0; }
+.trip-detail .site-header { font-family: inherit; }
+:root { background: #dcd9e9; }

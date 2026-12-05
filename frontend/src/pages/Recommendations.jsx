@@ -9,7 +9,15 @@ const categories = { flights: 'Билеты', accommodation: 'Жильё', food:
 const rubles = new Intl.NumberFormat('ru-RU', { currency: 'RUB', style: 'currency' })
 const initial = {
   origin: '', destination_name: '', start_date: '', end_date: '',
-  travelers_count: 2, budget_limit: '', flights_total: '', interests: [],
+  travelers_count: 2, budget_limit: '', flights_total: '', accommodation_total: '', flight_offer_url: '', hotel_offer_url: '', interests: [],
+}
+
+function BookingLinks({ links }) {
+  return <div className="booking-links">
+    <a className="button button--light" href={links.flights} target="_blank" rel="noopener noreferrer">Найти билеты · Авиасейлс</a>
+    <a className="button button--light" href={links.hotels} target="_blank" rel="noopener noreferrer">Найти жильё · Яндекс Путешествия</a>
+    <small>{links.flights_prefilled ? 'Перед покупкой сверь даты, год и число пассажиров.' : 'Если сайт не заполнил параметры перелёта, введи их вручную.'} Наличие и итоговые цены проверяются на сайтах поиска.</small>
+  </div>
 }
 
 export default function Recommendations() {
@@ -18,6 +26,7 @@ export default function Recommendations() {
   const [cities, setCities] = useState([])
   const [form, setForm] = useState(initial)
   const [result, setResult] = useState(null)
+  const [booking, setBooking] = useState(null)
   const [busy, setBusy] = useState(false)
   const [loadingCities, setLoadingCities] = useState(true)
   const [error, setError] = useState('')
@@ -36,7 +45,33 @@ export default function Recommendations() {
   function change(key, value) {
     setForm((current) => ({ ...current, [key]: value }))
     setResult(null)
+    if (['origin', 'destination_name', 'start_date', 'end_date', 'travelers_count'].includes(key)) setBooking(null)
     setError('')
+  }
+
+  function requestData() {
+    return {
+      ...form, origin: form.origin.trim(), travelers_count: Number(form.travelers_count),
+      accommodation_total: form.accommodation_total === '' ? null : form.accommodation_total,
+      flight_offer_url: form.flight_offer_url.trim() || null,
+      hotel_offer_url: form.hotel_offer_url.trim() || null,
+    }
+  }
+
+  async function findBooking() {
+    if (!form.origin.trim() || !form.destination_name || !form.start_date || !form.end_date) {
+      setError('Для поиска укажи города, даты и количество путешественников.')
+      return
+    }
+    setBusy(true)
+    setError('')
+    try {
+      setBooking(await api('/recommendations/booking', {
+        method: 'POST',
+        body: JSON.stringify({ ...requestData(), budget_limit: '0', flights_total: '0', accommodation_total: null, flight_offer_url: null, hotel_offer_url: null }),
+      }))
+    } catch (e) { setError(e.message) }
+    finally { setBusy(false) }
   }
 
   async function calculate(event) {
@@ -44,7 +79,7 @@ export default function Recommendations() {
     if (!form.origin.trim()) { setError('Укажи город отправления.'); return }
     setBusy(true)
     setError('')
-    const data = { ...form, origin: form.origin.trim(), travelers_count: Number(form.travelers_count) }
+    const data = requestData()
     try { setResult({ data, packages: await api('/recommendations', { method: 'POST', body: JSON.stringify(data) }) }) }
     catch (e) { setError(e.message) }
     finally { setBusy(false) }
@@ -78,9 +113,16 @@ export default function Recommendations() {
             <label className="field">Общий бюджет, ₽<input type="number" min="0" max="9999999999.99" step="0.01" required value={form.budget_limit} onChange={(e) => change('budget_limit', e.target.value)} /></label>
             <label className="field">Билеты туда и обратно на всех, ₽<input type="number" min="0" max="9999999999.99" step="0.01" required value={form.flights_total} onChange={(e) => change('flights_total', e.target.value)} /><small>Введи найденную цену. Если билеты не нужны, укажи 0.</small></label>
             <fieldset className="interest-options"><legend>Интересы</legend>{Object.entries(interestLabels).map(([key, label]) => <label className="budget-check" key={key}><input type="checkbox" checked={form.interests.includes(key)} onChange={(e) => change('interests', e.target.checked ? [...form.interests, key] : form.interests.filter((value) => value !== key))} />{label}</label>)}</fieldset>
-            <button className="button button--light">Рассчитать варианты</button>
+            <label className="field">Жильё на весь срок, ₽<input type="number" min="0" max="9999999999.99" step="0.01" value={form.accommodation_total} onChange={(e) => change('accommodation_total', e.target.value)} /><small>Оставь пустым для оценки по справочнику или введи цену выбранного жилья за всех гостей.</small></label>
+            <label className="field">Ссылка на выбранные билеты<input type="url" maxLength={2083} value={form.flight_offer_url} onChange={(e) => change('flight_offer_url', e.target.value)} placeholder="Необязательно" /></label>
+            <label className="field">Ссылка на выбранное жильё<input type="url" maxLength={2083} value={form.hotel_offer_url} onChange={(e) => change('hotel_offer_url', e.target.value)} placeholder="Необязательно" /></label>
+            <div className="recommendation-actions">
+              <button type="button" className="button button--light" onClick={findBooking}>Получить ссылки на билеты и жильё</button>
+              <button className="button button--primary">Рассчитать варианты</button>
+            </div>
           </fieldset>
         </form>
+        {(booking || result?.packages[0]?.booking) && <BookingLinks links={booking || result.packages[0].booking} />}
         {loadingCities && <p role="status">Загружаем направления…</p>}
         {!loadingCities && !cities.length && <button className="button button--light" onClick={loadCities}>Повторить загрузку</button>}
         {busy && <p role="status">Обрабатываем запрос…</p>}

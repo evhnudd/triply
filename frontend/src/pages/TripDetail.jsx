@@ -8,6 +8,7 @@ import { categoryLabel, formatDateRange, tripImage } from '../lib/format'
 import Header from '../components/Header'
 import TripFormModal from '../components/TripFormModal'
 import TripBudget from '../components/TripBudget'
+import TripRoute from '../components/TripRoute'
 import TripMembers, { roles } from '../components/TripMembers'
 
 const markerIcon = L.divIcon({ className: 'trip-map-marker', html: '<span aria-hidden="true"><i></i></span>', iconSize: [30, 42], iconAnchor: [15, 41] })
@@ -29,10 +30,21 @@ function FitMap({ center, features }) {
   return null
 }
 
+function RouteView({ points }) {
+  const map = useMap()
+  useEffect(() => {
+    if (points.length > 1) map.fitBounds(L.latLngBounds(points), { padding: [40, 40], maxZoom: 15, animate: false })
+  }, [map, points])
+  return null
+}
+
 export default function TripDetail() {
   const { tripId } = useParams()
   const [trip, setTrip] = useState(null)
   const [geo, setGeo] = useState(null)
+  const [route, setRoute] = useState(null)
+  const [selectedLeg, setSelectedLeg] = useState(null)
+  const mapCanvas = useRef(null)
   const [members, setMembers] = useState([])
   const [budget, setBudget] = useState(null)
   const loadVersion = useRef(0)
@@ -97,6 +109,20 @@ export default function TripDetail() {
     }
     return days
   }, {}), [geo])
+
+  const routeLine = useMemo(() => route?.geometry.map(([lng, lat]) => [lat, lng]) || [], [route])
+  const routeFocus = useMemo(() => {
+    if (selectedLeg == null || !route || !trip) return routeLine
+    return route.order.slice(selectedLeg, selectedLeg + 2).flatMap((id) => {
+      const place = trip.places.find((item) => item.id === id)
+      return place ? [[Number(place.lat), Number(place.lng)]] : []
+    })
+  }, [route, routeLine, selectedLeg, trip?.places])
+
+  function showLeg(index) {
+    setSelectedLeg(index)
+    mapCanvas.current?.scrollIntoView({ block: 'center' })
+  }
 
   async function searchPlaces(event) {
     event?.preventDefault()
@@ -239,8 +265,15 @@ export default function TripDetail() {
       <section className="trip-hero" style={{ backgroundImage: `linear-gradient(90deg,rgba(17,22,23,.82),rgba(17,22,23,.18)),url("${tripCover}")` }}>
         <div className="trip-hero__content"><p className="eyebrow">{trip.destination_name} · YOUR JOURNEY</p><h1>{trip.title}<span>.</span></h1><p>{trip.description || 'Каждое большое путешествие начинается с первой точки.'}</p><div className="trip-hero__meta"><span><CalendarDays size={15} />{formatDateRange(trip.start_date, trip.end_date)}</span><span><Users size={15} />{trip.travelers_count} путешественника</span><span>{trip.days_count || trip.days.length} дней</span>{trip.my_role === 'owner' && <div className="trip-hero__actions"><button className="trip-edit" onClick={() => setEditTrip(true)}>Изменить поездку</button><button className="trip-delete" onClick={deleteTrip}><Trash2 size={14} /> Удалить</button></div>}</div></div>
       </section>
+      {(trip.flight_offer_url || trip.hotel_offer_url) && <section className="trip-panel trip-bookings">
+        <h2>Билеты и жильё</h2>
+        <div className="booking-links">
+          {trip.flight_offer_url && <a className="button button--light" href={trip.flight_offer_url} target="_blank" rel="noopener noreferrer">Открыть выбранные билеты</a>}
+          {trip.hotel_offer_url && <a className="button button--light" href={trip.hotel_offer_url} target="_blank" rel="noopener noreferrer">Открыть выбранное жильё</a>}
+        </div>
+      </section>}
       {error && <div className="inline-error">{error}<button onClick={() => setError('')}><X size={14} /></button></div>}
-      <div className="detail-toolbar"><div className="detail-tabs"><button className={tab === 'itinerary' ? 'is-active' : ''} onClick={() => setTab('itinerary')}>План поездки</button><button className={tab === 'map' ? 'is-active' : ''} onClick={() => setTab('map')}>Карта и места</button>
+      <div className="detail-toolbar"><div className="detail-tabs"><button className={tab === 'itinerary' ? 'is-active' : ''} onClick={() => setTab('itinerary')}>План поездки</button><button className={tab === 'map' ? 'is-active' : ''} onClick={() => { if (tab !== 'map') { setRoute(null); setSelectedLeg(null) }; setTab('map') }}>Карта и места</button>
         <button className={tab === 'members' ? 'is-active' : ''} onClick={() => setTab('members')}>Участники</button>
         <button className={tab === 'budget' ? 'is-active' : ''} onClick={() => setTab('budget')}>Бюджет</button></div><span className="eyebrow">{roles[trip.my_role]}</span></div>
 
@@ -265,7 +298,9 @@ export default function TripDetail() {
             </div>)}
           </section>}
         </section>
-      </div> : <div className="map-workspace">
+      </div> : <TripRoute key={tripId} trip={trip} onRoute={(value) => { setSelectedLeg(null); setRoute(value) }}
+        onSelectLeg={showLeg} selectedLeg={selectedLeg}>
+      <div className="map-workspace">
         <aside className="map-sidebar"><div className="map-sidebar__head"><div><p className="eyebrow">YOUR PLACES</p><h2>Точки маршрута</h2></div><span className="place-count">{trip.places.length}</span></div>
           {editable && <><form className="place-search" onSubmit={searchPlaces}><Search size={17} /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Найти место или адрес" minLength="3" /><button disabled={searching} aria-label="Искать">↵</button></form>
           {results.length > 0 && <div className="search-results">{results.map((result, index) => <button key={`${result.external_id || result.name}-${index}`} onClick={() => savePlace(result)} disabled={busy}><MapPin size={16} /><span><strong>{result.name}</strong><small>{result.address || categoryLabel(result.category)}</small></span><Plus size={15} /></button>)}</div>}
@@ -273,8 +308,8 @@ export default function TripDetail() {
           <div className="place-list">{trip.places.map((place, index) => <article className="place-row" key={place.id}><span className="place-row__number">{String(index + 1).padStart(2, '0')}</span><div><strong>{place.name}</strong><small>{place.address || categoryLabel(place.category)}</small></div>{editable && <button className="icon-button" onClick={() => deletePlace(place.id)} aria-label="Удалить место"><Trash2 size={14} /></button>}</article>)}</div>
           {editable && placeDraft && <form className="place-draft" onSubmit={addPlaceFromMap}><button type="button" className="place-draft__close" onClick={() => { ++mapDraftVersion.current; setPlaceDraft(null) }}><X size={14} /></button><p className="eyebrow">NEW MAP POINT</p><label className="field">Название<input value={placeName} onChange={(e) => setPlaceName(e.target.value)} required /></label><label className="field">Категория<select value={placeCategory} onChange={(e) => setPlaceCategory(e.target.value)}>{categoryOptions.map((option) => <option value={option} key={option}>{categoryLabel(option)}</option>)}</select></label><button className="button button--light" disabled={busy}>Сохранить точку</button></form>}
         </aside>
-        <div className="map-canvas"><MapContainer key={tripId} center={center ? [center[1], center[0]] : [46.0, 9.2]} zoom={center ? 11 : 5} scrollWheelZoom zoomAnimation={false} className="leaflet-map"><TileLayer attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" /><MapClick onPick={pickMapPoint} /><FitMap center={center} features={features} />{features.map((feature) => <Marker key={`${feature.properties.kind}-${feature.properties.activity_id || feature.properties.place_id}`} position={[feature.geometry.coordinates[1], feature.geometry.coordinates[0]]} icon={markerIcon}><Popup><strong>{feature.properties.title}</strong><br /><small>{feature.properties.place_name}</small></Popup></Marker>)}{editable && placeDraft && <Marker position={[placeDraft.lat, placeDraft.lng]} icon={markerIcon} draggable eventHandlers={{ dragend: moveDraftPoint }}><Popup>Новая точка · можно перетащить</Popup></Marker>}{Object.entries(routes).map(([id, points]) => points.length > 1 && <Polyline key={id} positions={points} pathOptions={{ color: '#e0443e', weight: 3, opacity: .95, dashArray: '7 8' }} />)}</MapContainer><div className="map-overlay-label"><span className="live-dot" /> LIVE ITINERARY MAP</div></div>
-      </div>}
+        <div className="map-canvas" ref={mapCanvas}><MapContainer key={tripId} center={center ? [center[1], center[0]] : [46.0, 9.2]} zoom={center ? 11 : 5} scrollWheelZoom zoomAnimation={false} className="leaflet-map"><TileLayer attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" /><MapClick onPick={pickMapPoint} />{route ? <RouteView points={routeFocus} /> : <FitMap center={center} features={features} />}{features.map((feature) => <Marker key={`${feature.properties.kind}-${feature.properties.activity_id || feature.properties.place_id}`} position={[feature.geometry.coordinates[1], feature.geometry.coordinates[0]]} icon={markerIcon}><Popup><strong>{feature.properties.title}</strong><br /><small>{feature.properties.place_name}</small></Popup></Marker>)}{editable && placeDraft && <Marker position={[placeDraft.lat, placeDraft.lng]} icon={markerIcon} draggable eventHandlers={{ dragend: moveDraftPoint }}><Popup>Новая точка · можно перетащить</Popup></Marker>}{route ? <Polyline positions={routeLine} pathOptions={{ color: '#6746b0', weight: 5, dashArray: route.geometry_estimated ? '7 8' : undefined }} /> : Object.entries(routes).map(([id, points]) => points.length > 1 && <Polyline key={id} positions={points} pathOptions={{ color: '#e0443e', weight: 3, opacity: .95, dashArray: '7 8' }} />)}</MapContainer><div className="map-overlay-label"><span className="live-dot" /> Карта поездки</div></div>
+      </div></TripRoute>}
     </main>
     {editTrip && <TripFormModal initialTrip={trip} onClose={() => setEditTrip(false)} onCreate={updateTrip} />}
     {confirmDialog && <div className="modal-backdrop confirm-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setConfirmDialog(null)}><section className="modal-panel confirm-panel" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title"><p className="eyebrow eyebrow--dark">PLEASE CONFIRM</p><h2 id="confirm-title" className="modal-title">Подтверждение</h2><p className="muted confirm-message">{confirmDialog.message}</p><div className="form-actions"><button className="button button--ghost" onClick={() => setConfirmDialog(null)}>Отмена</button><button className="button button--danger" onClick={async () => { const action = confirmDialog.onConfirm; setConfirmDialog(null); await action() }}>Удалить</button></div></section></div>}
