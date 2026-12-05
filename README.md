@@ -9,20 +9,38 @@
 | Frontend | Зайцев А.А. |
 | Backend | Севостьянова Е.К. |
 
-Стек: FastAPI, SQLAlchemy 2, Alembic, PostgreSQL 16, Docker; React + TypeScript + Tailwind + Leaflet (frontend).
+Стек — React, Vite, Leaflet, FastAPI, SQLAlchemy, Alembic и PostgreSQL 16.
 
-## Быстрый старт (Docker)
+## Запуск КТ-2 в Windows
 
-```bash
-cp .env.example .env              # и поменять JWT_SECRET
-docker compose up --build         # БД + API, миграции применяются сами
-docker compose exec api python -m app.scripts.seed   # демо-данные
+Установите и запустите Docker Desktop. Откройте папку проекта с файлом `docker-compose.yml` в VS Code и выполните в терминале PowerShell:
+
+```powershell
+if (-not (Test-Path .env)) {
+    $secret = [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')
+    "JWT_SECRET=$secret" | Set-Content -Encoding ascii .env
+}
+docker compose up -d --build --wait
+docker compose exec api python -m app.scripts.seed
 ```
 
-- Документация API (Swagger): http://localhost:8000/docs
-- Проверка: http://localhost:8000/health
-- Демо-вход: `demo@triply.ru` / `demo12345`
-- Повторный запуск seed сохраняет демо-поездку. Для явного сброса используйте `docker compose exec api python -m app.scripts.seed --reset`.
+- Интерфейс — http://localhost:5173
+- Swagger — http://localhost:8000/docs
+- Демо-вход — `demo@triply.ru` / `demo12345`
+
+Compose запускает PostgreSQL, API и интерфейс. API применяет миграции автоматически. PostgreSQL хранит данные в томе `pgdata`. Повторный запуск seed сохраняет существующую демо-поездку. Для явного сброса используйте `docker compose exec api python -m app.scripts.seed --reset`.
+
+Чтобы посмотреть таблицы, выполните `docker compose exec db psql -U triply -d triply -c '\dt'`. Остановка — `docker compose stop`.
+
+## Сценарий показа КТ-2
+
+1. Войдите под демо-аккаунтом и откройте «Калининград на майские». Покажите план по дням и точки на карте.
+2. Во вкладке «Участники» создайте ссылку с ролью «Редактор». Откройте её в приватном окне, зарегистрируйте гостя и нажмите «Принять приглашение».
+3. В окне гостя откройте «Бюджет». В плане задайте 2000 ₽ на еду. Добавьте расход «Общий обед» на 1000,01 ₽, указав владельца плательщиком. Для разделения отметьте сначала гостя, затем владельца. В чистой демо-поездке появится перевод 500,01 ₽ от гостя владельцу.
+4. В окне владельца поменяйте гостю роль на «Наблюдатель». Гость по-прежнему видит сводку. После обновления страницы или автоматического обновления у него исчезнут кнопки изменения.
+5. Если нужно показать запросы, используйте [сценарий для Swagger](docs/demo-kt2.md).
+
+`main` содержит проект для сдачи целиком. Ветки `frontend` и `backend` содержат соответствующие части проекта.
 
 ## Запуск без Docker
 
