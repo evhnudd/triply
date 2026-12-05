@@ -1298,3 +1298,21 @@
 .invite-page { max-width: 50rem; margin: 3rem auto; }
 .activity-order { display: flex; flex-wrap: wrap; gap: .25rem; }
 .activity-order button:disabled { opacity: .4; cursor: default; }
+
+.recommendations { padding-block: 1.5rem 4rem; }
+.recommendations > .trip-panel { margin-block: 1rem 2rem; }
+.recommendations h1 { margin: 0 0 .75rem; font-size: clamp(1.7rem, 4vw, 2.7rem); }
+.recommendation-fields { border: 0; padding: 0; margin: 0; min-width: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr)); gap: 1rem; align-items: start; }
+.recommendation-fields > .button { grid-column: 1 / -1; justify-self: start; }
+.interest-options { min-width: 0; border: 1px solid #72807e; border-radius: .55rem; padding: .6rem; }
+.package-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr)); gap: 1rem; }
+.package-card { display: flex; flex-direction: column; min-width: 0; }
+.package-card .package-price { font-size: 1.65rem; font-weight: 700; margin-block: .1rem; }
+.package-shortfall { color: #ffb6a7; }
+.package-breakdown div { display: flex; justify-content: space-between; gap: .75rem; padding: .5rem 0; border-bottom: 1px solid #495253; }
+.package-breakdown dd { margin: 0; text-align: right; }
+.package-card details { margin-bottom: 1rem; }
+.package-card summary { cursor: pointer; }
+.package-card > .button { align-self: start; margin-top: auto; }
+.activity-order select { max-width: 9rem; border-radius: .4rem; padding: .3rem; }
+.unassigned-activities { margin-top: 1.25rem; }
