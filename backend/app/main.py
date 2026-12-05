@@ -1,13 +1,13 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import auth, budget, geo, members, places, trips
+from app.api import auth, budget, geo, members, places, recommendations, trips
 from app.core.config import settings
 from app.core.errors import install_error_handlers
 
 app = FastAPI(
     title="Triply API",
-    version="0.2.0 (КТ-2)",
+    version="0.3.0 (КТ-3)",
     description=(
         "Бэкенд веб-приложения для планирования путешествий. "
         "Чтобы попробовать защищённые методы: зарегистрируйтесь или войдите, "
@@ -25,7 +25,7 @@ app.add_middleware(
 install_error_handlers(app)
 
 API_PREFIX = "/api/v1"
-for module in (auth, trips, places, geo, members, budget):
+for module in (auth, trips, places, geo, members, budget, recommendations):
     app.include_router(module.router, prefix=API_PREFIX)
 
 
