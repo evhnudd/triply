@@ -3,8 +3,11 @@ import ReactDOM from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
 import { AuthProvider } from './context/AuthContext'
 import App from './App'
+import '@fontsource-variable/commissioner'
+import '@fontsource-variable/golos-text'
 import './styles.css'
 import 'leaflet/dist/leaflet.css'
+import './theme.css'
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>

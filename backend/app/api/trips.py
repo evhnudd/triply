@@ -17,6 +17,7 @@ from app.schemas import (
     TripUpdate,
 )
 from app.services import trips as svc
+from app.services.locations import resolve
 
 router = APIRouter(tags=["Поездки и дни"])
 
@@ -73,6 +74,10 @@ def list_trips(user: CurrentUser, db: DbSession):
 def create_trip(data: TripCreate, user: CurrentUser, db: DbSession):
     trip = Trip(**data.model_dump(mode="json", include={"flight_offer_url", "hotel_offer_url"}),
                 **data.model_dump(exclude={"flight_offer_url", "hotel_offer_url"}))
+    if trip.center_lat is None and trip.center_lng is None:
+        city = resolve(trip.destination_name)
+        if city:
+            trip.center_lat, trip.center_lng = city.latitude, city.longitude
     db.add(trip)
     db.flush()
     db.add(TripMember(trip_id=trip.id, user_id=user.id, role=TripRole.owner))
@@ -93,6 +98,10 @@ def update_trip(data: TripUpdate, access: OwnerAccess, db: DbSession):
     for field in ("title", "destination_name", "start_date", "end_date", "travelers_count"):
         if field in changes and changes[field] is None:
             raise ApiError(422, "validation_error", f"Поле {field} не может быть пустым")
+    if "destination_name" in changes and changes["destination_name"] != trip.destination_name:
+        city = resolve(changes["destination_name"])
+        changes.setdefault("center_lat", city.latitude if city else None)
+        changes.setdefault("center_lng", city.longitude if city else None)
     old_dates = (trip.start_date, trip.end_date)
     for field, value in changes.items():
         setattr(trip, field, str(value) if field in {"flight_offer_url", "hotel_offer_url"} and value else value)

@@ -19,7 +19,7 @@ export default function InvitePage() {
     finally { setBusy(false) }
   }
 
-  return <div className="app-shell app-shell--dark"><Header />
+  return <div className="app-shell"><Header />
     <main className="page-wrap invite-page"><section className="trip-panel">
       <h1>Приглашение в поездку</h1>
       <p>Прими приглашение, чтобы открыть маршрут и бюджет поездки.</p>

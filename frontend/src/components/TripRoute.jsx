@@ -5,8 +5,7 @@ const modes = { walk: 'Пешком', transit: 'Общественный тра�
 const rubles = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB', maximumFractionDigits: 0 })
 const km = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 })
 
-export default function TripRoute({ trip, onRoute, onSelectLeg, selectedLeg, children }) {
-  const [day, setDay] = useState('')
+export default function TripRoute({ trip, day, setDay, onRoute, onSelectLeg, selectedLeg, children }) {
   const [start, setStart] = useState('')
   const [finish, setFinish] = useState('')
   const [mode, setMode] = useState('walk')

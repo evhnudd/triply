@@ -74,3 +74,64 @@ def test_booking_links_and_actual_hotel_quote(client, auth):
     assert response.json()["hotel_offer_url"] is None
     response = client.patch(f"{API}/trips/{trip['id']}", headers=auth, json={"hotel_offer_url": "javascript:alert(1)"})
     assert response.status_code == 422
+
+
+def test_budget_only_estimate_and_apply(client, auth):
+    data = {key: value for key, value in TRIP.items() if key != "flights_total"}
+    data.update(destination_name="Сочи", budget_limit="150000", travelers_count=3)
+    response = client.post(f"{API}/recommendations", headers=auth, json=data)
+    assert response.status_code == 200
+    economy = response.json()[0]
+    assert 1300 < economy["distance_km"] < 1500
+    assert Decimal(economy["breakdown"]["flights"]) == (1800 + 3 * economy["distance_km"]) * 6
+    assert Decimal(economy["breakdown"]["accommodation"]) == 2700 * 3 * 2
+    trip = client.post(f"{API}/recommendations/apply", headers=auth, json={**data, "tier": "economy"})
+    assert trip.status_code == 201
+    summary = client.get(f"{API}/trips/{trip.json()['id']}/budget/summary", headers=auth).json()
+    assert summary["planned"] == economy["total"]
+    data.update(end_date=data["start_date"], budget_limit="1")
+    option = client.post(f"{API}/recommendations", headers=auth, json=data).json()[0]
+    assert Decimal(option["breakdown"]["accommodation"]) == 0
+    assert Decimal(option["shortfall"]) > 0
+
+
+def test_free_city_names_and_average_rates(client, auth):
+    suggestions = client.get(f"{API}/recommendations/cities", headers=auth, params={"q": "новосиб"}).json()
+    assert "Новосибирск, RU" in suggestions
+    data = {**TRIP, "origin": "  Новосибирск, RU ", "destination_name": "Париж", "budget_limit": "250000"}
+    del data["flights_total"]
+    packages = client.post(f"{API}/recommendations", headers=auth, json=data).json()
+    assert len(packages) == 3
+    assert packages[0]["average_rates"] and 5000 < packages[0]["distance_km"] < 6500
+    assert all(not day["places"] for day in packages[0]["days"])
+    trip = client.post(f"{API}/recommendations/apply", headers=auth, json={**data, "tier": "economy"}).json()
+    assert trip["destination_name"] == "Париж" and 48 < float(trip["center_lat"]) < 49
+    summary = client.get(f"{API}/trips/{trip['id']}/budget/summary", headers=auth).json()
+    assert summary["planned"] == packages[0]["total"]
+    for destination in (" ", "Новосибирск", "Novosibirsk"):
+        assert client.post(f"{API}/recommendations", headers=auth, json={
+            **data, "destination_name": destination
+        }).status_code == 422
+
+
+def test_city_outside_local_directory(client, auth, monkeypatch):
+    from tests.conftest import FakeGeo
+
+    monkeypatch.setattr(FakeGeo, "cities", lambda self, q: [{"lat": 50.12, "lng": 34.11}])
+    data = {**TRIP, "destination_name": "Посёлок у моря"}
+    response = client.post(f"{API}/recommendations", headers=auth, json=data)
+    assert response.status_code == 200 and response.json()[0]["average_rates"]
+
+
+def test_anapa_with_free_input(client, auth):
+    data = {
+        "origin": "Москва", "destination_name": "Анапа",
+        "start_date": "2026-12-14", "end_date": "2026-12-20",
+        "travelers_count": 1, "budget_limit": "100000",
+    }
+    response = client.post(f"{API}/recommendations", headers=auth, json=data)
+    assert response.status_code == 200
+    packages = response.json()
+    assert [item["total"] for item in packages] == ["33543.00", "41486.25", "51699.00"]
+    assert all(item["average_rates"] and len(item["days"]) == 7 for item in packages)
+    assert all(item["reserve"] == "10000.00" for item in packages)

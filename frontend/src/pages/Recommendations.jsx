@@ -1,151 +1,221 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { ArrowLeft, ArrowUpRight, Check, Landmark, Trees, Footprints, Minus, Plus } from 'lucide-react'
 import Header from '../components/Header'
+import TripCover from '../components/TripCover'
 import { api } from '../lib/api'
+import './Recommendations.css'
 
+const interests = { culture: ['Культура', Landmark], nature: ['Природа', Trees], city: ['Прогулки', Footprints] }
 const tiers = { economy: 'Эконом', standard: 'Оптимум', comfort: 'Комфорт' }
-const interestLabels = { culture: 'Культура', nature: 'Природа', city: 'Городские прогулки' }
-const categories = { flights: 'Билеты', accommodation: 'Жильё', food: 'Еда', transport: 'Транспорт', activities: 'Активности' }
-const rubles = new Intl.NumberFormat('ru-RU', { currency: 'RUB', style: 'currency' })
-const initial = {
-  origin: '', destination_name: '', start_date: '', end_date: '',
-  travelers_count: 2, budget_limit: '', flights_total: '', accommodation_total: '', flight_offer_url: '', hotel_offer_url: '', interests: [],
+const labels = { flights: 'Билеты туда и обратно', accommodation: 'Жильё', food: 'Еда', transport: 'По городу', activities: 'Входные билеты' }
+const currency = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB', minimumFractionDigits: 0 })
+const money = (amount) => currency.format(amount)
+const initial = { origin: 'Москва', destination_name: '', start_date: '', end_date: '', travelers_count: 2, budget_limit: '', interests: [] }
+
+function CityInput({ label, field, value, cities, change }) {
+  const [matches, setMatches] = useState([])
+  const query = value.trim()
+  const origin = field === 'origin'
+  useEffect(() => {
+    setMatches([])
+    if (query.length < 2 || cities.includes(query) || query.includes(',')) return
+    const request = new AbortController()
+    const timer = setTimeout(async () => {
+      try {
+        const options = await api('/recommendations/cities?q=' + encodeURIComponent(query), { signal: request.signal })
+        if (!request.signal.aborted) setMatches(options)
+      } catch { /* Suggestions are optional. The server checks the typed city on submit. */ }
+    }, 250)
+    return () => { clearTimeout(timer); request.abort() }
+  }, [query, cities])
+  return <label>{label}
+    <input type="text" list={field + '-cities'} value={value} required={origin} maxLength={100}
+      placeholder={origin ? 'Город отправления' : 'Любой город'} autoComplete="off"
+      onFocus={e => e.target.select()} onChange={e => change(field, e.target.value)} />
+    <datalist id={field + '-cities'}>
+      {(matches.length ? matches : cities).map(city => <option key={city} value={city} />)}
+    </datalist>
+  </label>
 }
 
-function BookingLinks({ links }) {
-  return <div className="booking-links">
-    <a className="button button--light" href={links.flights} target="_blank" rel="noopener noreferrer">Найти билеты · Авиасейлс</a>
-    <a className="button button--light" href={links.hotels} target="_blank" rel="noopener noreferrer">Найти жильё · Яндекс Путешествия</a>
-    <small>{links.flights_prefilled ? 'Перед покупкой сверь даты, год и число пассажиров.' : 'Если сайт не заполнил параметры перелёта, введи их вручную.'} Наличие и итоговые цены проверяются на сайтах поиска.</small>
-  </div>
+function Estimate({ option, data, onApply, busy }) {
+  const { breakdown, reserve, total, days } = option
+  const nights = days.length - 1
+  const people = data.travelers_count
+  const fits = Number(option.shortfall) === 0
+  const remaining = (Math.round(data.budget_limit * 100) - Math.round(total * 100) - Math.round(reserve * 100)) / 100
+  return <article className="estimate">
+    <div className="estimate-title">
+      <div><h3>{tiers[option.tier]}</h3><strong>≈ {money(total)}</strong></div>
+      {fits && <span><Check size={17} /> В бюджете</span>}
+    </div>
+    <div className="cost-strip" aria-hidden="true">
+      {Object.entries(breakdown).map(([key, amount]) => <i key={key} className={key} style={{ flexGrow: Number(amount) }} />)}
+    </div>
+    <dl>{Object.entries(breakdown).map(([key, amount]) => <div key={key}>
+      <dt><i className={key} />{labels[key]}</dt><dd>{money(amount)}</dd>
+    </div>)}</dl>
+    <p>Резерв 10% · {money(reserve)}</p>
+    <p className={fits ? 'balance' : 'shortfall'}>{fits ? 'Останется сверх резерва' : 'Не хватает с учётом резерва'} <b>{money(Math.abs(remaining))}</b></p>
+    <details>
+      <summary>Как посчитали</summary>
+      <p>Учебная модель Triply. Цены не обновляются с сайтов бронирования. Сезонность, пересадки и наличие мест не учитываются.</p>
+      <p>Билеты · (1 800 ₽ + 3 ₽ × {option.distance_km} км по прямой) × 2 направления × {people} чел. Это условная формула для планирования.</p>
+      <p>Жильё · {money(option.room_night)} за номер × {Math.ceil(people / 2)} ном. × {nights} ноч.</p>
+      <p>Еда и городской транспорт · {money(option.daily_food)} и {money(option.daily_transit)} в день × {days.length} дн. × {people} чел.</p>
+      <p>{option.average_rates ? 'Средние ставки по городам справочника Triply. Стоимость посещений не включена.' : 'Ставки из справочника Triply для города ' + data.destination_name + '. Стоимость посещений берём из списка мест на всю группу.'} Для жилья, еды и транспорта коэффициенты составляют 1, 1,35 и 1,8.</p>
+    </details>
+    {fits && <details>
+      <summary>План по дням</summary>
+      {days.map(day => <p key={day.day_number}><b>День {day.day_number}</b> · {day.places.map(place => place.name).join(' → ') || 'Свободный день'}</p>)}
+    </details>}
+    <div className="estimate-actions">
+      {fits && <button className="button button--primary" disabled={busy} onClick={onApply}>Создать поездку</button>}
+    </div>
+  </article>
 }
 
 export default function Recommendations() {
   const navigate = useNavigate()
-  const resultsHeading = useRef(null)
+  const heading = useRef(null)
   const [cities, setCities] = useState([])
-  const [form, setForm] = useState(initial)
-  const [result, setResult] = useState(null)
-  const [booking, setBooking] = useState(null)
+  const { state } = useLocation()
+  const [form, setForm] = useState(() => ({ ...initial, destination_name: state?.destination || '' }))
+  const [results, setResults] = useState([])
+  const [selected, setSelected] = useState(0)
   const [busy, setBusy] = useState(false)
-  const [loadingCities, setLoadingCities] = useState(true)
   const [error, setError] = useState('')
+  const [loading, setLoading] = useState(true)
 
   async function loadCities() {
-    setLoadingCities(true)
+    setLoading(true)
     setError('')
     try { setCities(await api('/recommendations/cities')) }
-    catch (e) { setError(e.message) }
-    finally { setLoadingCities(false) }
+    catch (failure) { setError(failure.message) }
+    finally { setLoading(false) }
   }
-
   useEffect(() => { loadCities() }, [])
-  useEffect(() => { if (result) resultsHeading.current?.focus() }, [result])
+  useEffect(() => {
+    if (!results.length) return
+    heading.current?.focus({ preventScroll: true })
+    heading.current?.scrollIntoView({ block: 'start' })
+  }, [results])
 
   function change(key, value) {
-    setForm((current) => ({ ...current, [key]: value }))
-    setResult(null)
-    if (['origin', 'destination_name', 'start_date', 'end_date', 'travelers_count'].includes(key)) setBooking(null)
+    const next = { ...form, [key]: value }
+    if (key === 'start_date' && next.end_date < value) next.end_date = ''
+    setForm(next)
+    setResults([])
     setError('')
   }
 
-  function requestData() {
-    return {
-      ...form, origin: form.origin.trim(), travelers_count: Number(form.travelers_count),
-      accommodation_total: form.accommodation_total === '' ? null : form.accommodation_total,
-      flight_offer_url: form.flight_offer_url.trim() || null,
-      hotel_offer_url: form.hotel_offer_url.trim() || null,
-    }
-  }
-
-  async function findBooking() {
-    if (!form.origin.trim() || !form.destination_name || !form.start_date || !form.end_date) {
-      setError('Для поиска укажи города, даты и количество путешественников.')
-      return
-    }
-    setBusy(true)
-    setError('')
-    try {
-      setBooking(await api('/recommendations/booking', {
-        method: 'POST',
-        body: JSON.stringify({ ...requestData(), budget_limit: '0', flights_total: '0', accommodation_total: null, flight_offer_url: null, hotel_offer_url: null }),
-      }))
-    } catch (e) { setError(e.message) }
-    finally { setBusy(false) }
-  }
-
+  const origin = form.origin.trim()
+  const destination = form.destination_name.trim()
+  const destinations = cities.filter(city => city.toLowerCase() !== origin.toLowerCase())
+  const duration = form.start_date && form.end_date ? (Date.parse(form.end_date) - Date.parse(form.start_date)) / 86400000 + 1 : 0
+  const current = results[selected]
   async function calculate(event) {
     event.preventDefault()
-    if (!form.origin.trim()) { setError('Укажи город отправления.'); return }
+    if (busy) return
+    if (!origin) return setError('Укажи город отправления.')
+    if (origin.toLowerCase() === destination.toLowerCase()) return setError('Укажи разные города отправления и назначения.')
+    if (!destination && !destinations.length) return setError('Введи город назначения или повтори загрузку направлений.')
+    if (duration < 1 || duration > 60) return setError('Выбери от 1 до 60 дней включительно.')
     setBusy(true)
     setError('')
-    const data = requestData()
-    try { setResult({ data, packages: await api('/recommendations', { method: 'POST', body: JSON.stringify(data) }) }) }
-    catch (e) { setError(e.message) }
+    setResults([])
+    try {
+      const targets = destination ? [destination] : destinations
+      const plans = (await Promise.all(targets.map(async city => {
+        const data = { ...form, origin, destination_name: city }
+        try {
+          const packages = await api('/recommendations', { method: 'POST', body: JSON.stringify(data) })
+          return { data, packages }
+        } catch (failure) {
+          if (!destination && failure.code === 'same_city') return null
+          throw failure
+        }
+      }))).filter(Boolean)
+      plans.sort((a, b) => Number(a.packages[0].total) - Number(b.packages[0].total))
+      setSelected(0)
+      setResults(plans)
+    } catch (failure) { setError(failure.message) }
     finally { setBusy(false) }
   }
 
   async function apply(tier) {
+    if (busy) return
     setBusy(true)
     setError('')
     try {
       const trip = await api('/recommendations/apply', {
-        method: 'POST', body: JSON.stringify({ ...result.data, tier }),
+        method: 'POST', body: JSON.stringify({ ...current.data, tier }),
       })
       navigate(`/trips/${trip.id}`)
-    } catch (e) { setError(e.message) }
+    } catch (failure) { setError(failure.message) }
     finally { setBusy(false) }
   }
 
-  return <div className="app-shell app-shell--dark"><Header />
-    <main className="page-wrap recommendations">
-      <Link to="/" className="back-link">Все путешествия</Link>
-      <section className="trip-panel">
-        <h1>Подбор поездки по бюджету</h1>
-        <p>Сравни три плана поездки. Цены на жильё, еду, городской транспорт и активности ориентировочные. В каждом плане заложен резерв 10%.</p>
+  return <div className="app-shell"><Header />
+    <main className="page-wrap planner">
+      <Link to="/" className="planner-back"><ArrowLeft size={18} /> Мои поездки</Link>
+      <div className="planner-sheet">
+        <aside className="postcard">
+          <h1>Куда поедем?</h1>
+          <p>Укажи бюджет на всех. Сравним направления и оценим расходы на дорогу, жильё и отдых.</p>
+          <div className="postcard-art">
+            {cities.includes(destination) && <TripCover trip={form} />}
+          </div>
+          <div className="ticket"><strong>{form.origin} → {form.destination_name || 'Любой город'}</strong>
+            <span>{duration > 0 ? `Дней: ${duration} · Ночей: ${duration - 1}` : 'Выбери даты'} · Гостей: {form.travelers_count}</span>
+            {Number(form.budget_limit) > 0 && <span>{money(form.budget_limit / form.travelers_count)} на человека</span>}
+          </div>
+        </aside>
         <form onSubmit={calculate}>
-          <fieldset className="recommendation-fields" disabled={busy || loadingCities || !cities.length}>
-            <label className="field">Откуда<input required maxLength={100} value={form.origin} onChange={(e) => change('origin', e.target.value)} placeholder="Москва" /></label>
-            <label className="field">Куда<select required value={form.destination_name} onChange={(e) => change('destination_name', e.target.value)}><option value="">Выбери город</option>{cities.map((city) => <option key={city}>{city}</option>)}</select></label>
-            <label className="field">Дата начала<input type="date" required value={form.start_date} onChange={(e) => change('start_date', e.target.value)} /></label>
-            <label className="field">Дата окончания<input type="date" required min={form.start_date} value={form.end_date} onChange={(e) => change('end_date', e.target.value)} /></label>
-            <label className="field">Путешественники<input type="number" min="1" max="20" required value={form.travelers_count} onChange={(e) => change('travelers_count', e.target.value)} /></label>
-            <label className="field">Общий бюджет, ₽<input type="number" min="0" max="9999999999.99" step="0.01" required value={form.budget_limit} onChange={(e) => change('budget_limit', e.target.value)} /></label>
-            <label className="field">Билеты туда и обратно на всех, ₽<input type="number" min="0" max="9999999999.99" step="0.01" required value={form.flights_total} onChange={(e) => change('flights_total', e.target.value)} /><small>Введи найденную цену. Если билеты не нужны, укажи 0.</small></label>
-            <fieldset className="interest-options"><legend>Интересы</legend>{Object.entries(interestLabels).map(([key, label]) => <label className="budget-check" key={key}><input type="checkbox" checked={form.interests.includes(key)} onChange={(e) => change('interests', e.target.checked ? [...form.interests, key] : form.interests.filter((value) => value !== key))} />{label}</label>)}</fieldset>
-            <label className="field">Жильё на весь срок, ₽<input type="number" min="0" max="9999999999.99" step="0.01" value={form.accommodation_total} onChange={(e) => change('accommodation_total', e.target.value)} /><small>Оставь пустым для оценки по справочнику или введи цену выбранного жилья за всех гостей.</small></label>
-            <label className="field">Ссылка на выбранные билеты<input type="url" maxLength={2083} value={form.flight_offer_url} onChange={(e) => change('flight_offer_url', e.target.value)} placeholder="Необязательно" /></label>
-            <label className="field">Ссылка на выбранное жильё<input type="url" maxLength={2083} value={form.hotel_offer_url} onChange={(e) => change('hotel_offer_url', e.target.value)} placeholder="Необязательно" /></label>
-            <div className="recommendation-actions">
-              <button type="button" className="button button--light" onClick={findBooking}>Получить ссылки на билеты и жильё</button>
-              <button className="button button--primary">Рассчитать варианты</button>
+          <fieldset disabled={busy || loading}>
+            <label className="wide">Бюджет на всех, ₽
+              <input type="number" min="1" max="9999999999.99" step="0.01" value={form.budget_limit} required placeholder="Например, 150 000" onChange={e => change('budget_limit', e.target.value)} />
+            </label>
+            <CityInput label="Откуда" field="origin" value={form.origin} cities={cities} change={change} />
+            <CityInput label="Куда" field="destination_name" value={form.destination_name} cities={cities} change={change} />
+            <small className="wide city-help">Введи свой город или оставь «Куда» пустым, чтобы сравнить направления из подборки.</small>
+            <label>Туда<input type="date" required value={form.start_date} onInput={e => change('start_date', e.currentTarget.value)} /></label>
+            <label>Обратно<input type="date" min={form.start_date} required value={form.end_date} onInput={e => change('end_date', e.currentTarget.value)} /></label>
+            <div className="wide party">Путешественники
+              <div><button type="button" aria-label="Уменьшить число гостей" disabled={form.travelers_count <= 1} onClick={() => change('travelers_count', form.travelers_count - 1)}><Minus size={18} /></button>
+              <output>{form.travelers_count}</output>
+              <button type="button" aria-label="Увеличить число гостей" disabled={form.travelers_count >= 20} onClick={() => change('travelers_count', form.travelers_count + 1)}><Plus size={18} /></button></div>
             </div>
+            <div className="wide">Что интересно?
+              <div className="interest-list">{Object.entries(interests).map(([id, [label, Icon]]) => {
+                const active = form.interests.includes(id)
+                return <button type="button" key={id} aria-pressed={active} onClick={() => change('interests', active ? form.interests.filter(item => item !== id) : [...form.interests, id])}><Icon size={18} />{label}</button>
+              })}</div>
+            </div>
+            <button className="wide button button--primary">{busy ? 'Считаем…' : destination ? 'Сравнить варианты' : 'Подобрать направления'} <ArrowUpRight size={20} /></button>
           </fieldset>
+          {loading && <p role="status">Загружаем направления…</p>}
+          {!loading && !cities.length && <button type="button" className="button button--secondary" onClick={loadCities}>Повторить загрузку</button>}
+          {error && !current && <p role="alert">{error}</p>}
         </form>
-        {(booking || result?.packages[0]?.booking) && <BookingLinks links={booking || result.packages[0].booking} />}
-        {loadingCities && <p role="status">Загружаем направления…</p>}
-        {!loadingCities && !cities.length && <button className="button button--light" onClick={loadCities}>Повторить загрузку</button>}
-        {busy && <p role="status">Обрабатываем запрос…</p>}
-        {error && <p role="alert" className="inline-error">{error}</p>}
-      </section>
-      {result && <section>
-        <h2 tabIndex="-1" ref={resultsHeading}>Варианты для поездки</h2>
-        <div className="package-grid">{result.packages.map((option) => {
-          const fits = Number(option.shortfall) === 0
-          return <article className="trip-panel package-card" key={option.tier}>
-            <h3>{tiers[option.tier]}</h3>
-            <p className="package-price">≈ {rubles.format(option.total)}</p>
-            <p>Резерв {rubles.format(option.reserve)}</p>
-            {!fits && <p className="package-shortfall">Не хватает {rubles.format(option.shortfall)} с учётом резерва</p>}
-            <dl className="package-breakdown">{Object.entries(option.breakdown).map(([key, amount]) => <div key={key}><dt>{categories[key]}</dt><dd>{rubles.format(amount)}</dd></div>)}</dl>
-            {fits && <details><summary>Посмотреть маршрут по дням</summary>
-              {option.days.map((day) => <div key={day.day_number}><h4>День {day.day_number}</h4>
-                {day.places.length ? <ul>{day.places.map((place) => <li key={place.name}>{place.name}</li>)}</ul> : <p>Свободное время</p>}
-              </div>)}
-            </details>}
-            <button className="button button--light" type="button" disabled={busy || !fits} onClick={() => apply(option.tier)}>Создать поездку</button>
-          </article>
-        })}</div>
+      </div>
+      {current && <section className="planner-results">
+        <h2 ref={heading} tabIndex={-1}>Варианты на {money(form.budget_limit)}</h2>
+        <p>Примерные расходы на всю группу. На непредвиденные траты оставляем 10% бюджета.</p>
+        {results.length > 1 && <div className="city-picks">{results.map(({ data, packages }, index) =>
+          <button key={data.destination_name} disabled={busy} aria-pressed={index === selected} onClick={() => { setSelected(index); setError('') }}>
+            {data.destination_name} · {Number(packages[0].shortfall) ? 'выше бюджета' : 'от ' + money(packages[0].total)}
+          </button>)}</div>}
+        <h3>{current.data.origin} → {current.data.destination_name}</h3>
+        {current.packages[0].average_rates && <p className="rate-note">Для этого города пока нет местных цен. Жильё, питание и транспорт оценили по средним ставкам восьми городов России. Входные билеты не учтены. Места можно добавить на карте после создания поездки.</p>}
+        {error && <p role="alert">{error}</p>}
+        <div className="estimate-grid">
+          {current.packages.map(option => (
+            <Estimate key={current.data.destination_name + option.tier} option={option}
+              data={current.data} busy={busy} onApply={() => apply(option.tier)} />
+          ))}
+        </div>
       </section>}
     </main>
   </div>

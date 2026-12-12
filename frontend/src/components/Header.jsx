@@ -1,30 +1,76 @@
 import { Link, NavLink, useNavigate } from 'react-router-dom'
-import { Compass, LogOut, Menu, X } from 'lucide-react'
-import { useState } from 'react'
+import { ChevronDown, LogOut, Moon, Sun } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
 import { useAuth } from '../context/AuthContext'
 
-export default function Header({ overlay = false }) {
-  const { user, logout } = useAuth()
-  const [open, setOpen] = useState(false)
-  const navigate = useNavigate()
-  function exit() { logout(); setOpen(false); navigate('/') }
+export function Brand() {
+  return <Link to="/" className="coast-logo" aria-label="Triply — главная">
+    <span aria-hidden="true" />triply.
+  </Link>
+}
 
-  return (
-    <header className={`site-header ${overlay ? 'site-header--overlay' : ''}`}>
-      <div className="site-header__inner">
-        <Link to="/" className="brand" aria-label="Triply — главная"><span className="brand__mark"><Compass size={18} /></span><span>triply<span className="brand__dot">.</span></span></Link>
-        <button className="icon-button mobile-menu" onClick={() => setOpen(!open)} aria-label="Открыть меню">{open ? <X /> : <Menu />}</button>
-        <nav className={`site-nav ${open ? 'site-nav--open' : ''}`}>
-          {user ? <>
-            <NavLink to="/" onClick={() => setOpen(false)}>Мои поездки</NavLink>
-            <span className="site-nav__user">{user.display_name}</span>
-            <button className="nav-logout" onClick={exit}><LogOut size={15} /> Выйти</button>
-          </> : <>
-            <NavLink to="/login" onClick={() => setOpen(false)}>Войти</NavLink>
-            <Link className="nav-cta" to="/register" onClick={() => setOpen(false)}>Начать путешествие <span>↗</span></Link>
-          </>}
-        </nav>
-      </div>
-    </header>
-  )
+export function ThemeToggle() {
+  const [dark, setDark] = useState(document.documentElement.dataset.theme === 'dark')
+  function toggle() {
+    const theme = dark ? 'light' : 'dark'
+    document.documentElement.dataset.theme = theme
+    setDark(!dark)
+    try { localStorage.setItem('triply_theme', theme) } catch { /* Private browsing */ }
+  }
+  const label = dark ? 'Включить светлую тему' : 'Включить тёмную тему'
+  return <button type="button" className="theme-toggle" onClick={toggle} title={label} aria-label={label}>
+    {dark ? <Sun /> : <Moon />}
+  </button>
+}
+
+function Account({ name, logout }) {
+  const [open, setOpen] = useState(false)
+  const menu = useRef(null)
+  const trigger = useRef(null)
+  const navigate = useNavigate()
+
+  useEffect(() => {
+    if (!open) return
+    const dismiss = e => { if (!menu.current.contains(e.target)) setOpen(false) }
+    const escape = e => {
+      if (e.key === 'Escape') {
+        setOpen(false)
+        trigger.current.focus()
+      }
+    }
+    document.addEventListener('pointerdown', dismiss)
+    document.addEventListener('focusin', dismiss)
+    document.addEventListener('keydown', escape)
+    return () => {
+      document.removeEventListener('pointerdown', dismiss)
+      document.removeEventListener('focusin', dismiss)
+      document.removeEventListener('keydown', escape)
+    }
+  }, [open])
+
+  return <div ref={menu} className="account">
+    <button ref={trigger} className="account-button" onClick={() => setOpen(!open)}
+      aria-expanded={open} aria-label={`Меню профиля, ${name}`}>
+      <span className="account-initial">{name.charAt(0).toUpperCase()}</span>
+      <span className="account-name">{name}</span><ChevronDown size={20} />
+    </button>
+    {open && <div className="account-menu">
+      <button onClick={() => { logout(); navigate('/') }}><LogOut size={18} /> Выйти</button>
+    </div>}
+  </div>
+}
+
+export default function Header() {
+  const { user, logout } = useAuth()
+  return <header className="coast-header">
+    <Brand />
+    {user && <nav aria-label="Основная навигация">
+      <NavLink to="/" end>Мои поездки</NavLink>
+      <NavLink to="/recommendations">Подбор поездки</NavLink>
+    </nav>}
+    <div className="coast-tools">
+      <ThemeToggle />
+      {user ? <Account name={user.display_name} logout={logout} /> : <Link to="/login" className="button button--primary">Войти</Link>}
+    </div>
+  </header>
 }

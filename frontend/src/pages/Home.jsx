@@ -1,72 +1,109 @@
 import { useEffect, useState } from 'react'
-import { ArrowRight, ArrowUpRight, Compass, Map, MapPin, Plus, Sparkles } from 'lucide-react'
-import { Link } from 'react-router-dom'
+import { ArrowUpRight, Compass, MapPin, Plus } from 'lucide-react'
+import { Link, useNavigate } from 'react-router-dom'
 import { api } from '../lib/api'
 import { useAuth } from '../context/AuthContext'
 import Header from '../components/Header'
 import TripCard from '../components/TripCard'
 import TripFormModal from '../components/TripFormModal'
 
+const ideas = [
+  { destination_name: 'Сочи', title: 'На море в Сочи' },
+  { destination_name: 'Казань', title: 'Выходные в Казани' },
+  { destination_name: 'Калининград', title: 'На Балтику' },
+]
+
+function TripShelf({ trips }) {
+  const now = new Date()
+  const today = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
+  const upcoming = trips.filter(t => t.end_date >= today).sort((a, b) => a.start_date.localeCompare(b.start_date))
+  const past = trips.filter(t => t.end_date < today).sort((a, b) => b.end_date.localeCompare(a.end_date))
+  const [first, ...others] = upcoming.length ? upcoming : past
+  const suggestions = ideas
+    .filter(idea => ![first, ...others].some(t => t.destination_name === idea.destination_name))
+    .slice(0, Math.max(0, 2 - others.length))
+  const caption = !upcoming.length ? 'Последняя поездка' : first.start_date <= today ? 'Сейчас в пути' : 'Ближайшая поездка'
+
+  return <div className="journey-grid">
+    <section>
+      <h2>{caption}</h2>
+      <TripCard trip={first} featured />
+    </section>
+    <section>
+      <h2>{others.length ? (upcoming.length ? 'Дальше по плану' : 'Прошлые поездки') : 'Куда дальше?'}</h2>
+      {others.map(trip => <TripCard key={trip.id} trip={trip} />)}
+      {(upcoming.length > 0 || !others.length) && suggestions.map(trip =>
+        <TripCard key={trip.destination_name} trip={trip} idea />)}
+    </section>
+    {upcoming.length > 0 && past.length > 0 && <section className="journey-archive">
+      <h2>Прошлые поездки</h2>
+      {past.map(trip => <TripCard key={trip.id} trip={trip} />)}
+    </section>}
+  </div>
+}
+
 export default function Home() {
-  const { user } = useAuth()
-  const [trips, setTrips] = useState([])
-  const [loading, setLoading] = useState(true)
+  const { user, loading: sessionLoading, sessionError, retrySession } = useAuth()
+  const navigate = useNavigate()
+  const [trips, setTrips] = useState(null)
   const [error, setError] = useState('')
+  const [attempt, setAttempt] = useState(0)
   const [modal, setModal] = useState(false)
 
-  async function loadTrips() {
+  useEffect(() => {
+    if (!user) return
+    const controller = new AbortController()
+    setTrips(null)
     setError('')
-    try { setTrips(await api('/trips')) }
-    catch (e) { setError(e.message) }
-    finally { setLoading(false) }
-  }
-  useEffect(() => { if (user) loadTrips(); else setLoading(false) }, [user])
+    api('/trips', { signal: controller.signal }).then((items) => {
+      if (!controller.signal.aborted) setTrips(items)
+    }).catch((failure) => {
+      if (!controller.signal.aborted) setError(failure.message)
+    })
+    return () => controller.abort()
+  }, [user, attempt])
 
   async function createTrip(data) {
     const created = await api('/trips', { method: 'POST', body: JSON.stringify(data) })
     setModal(false)
-    window.location.href = `/trips/${created.id}`
+    navigate(`/trips/${created.id}`)
   }
 
-  return <div className="app-shell app-shell--light triply-home">
+  return <div className="app-shell">
     <Header />
-    <main className="dashboard page-wrap">
-      <section className="home-hero">
-        <div className="home-hero__copy">
-          <h1>{user ? <>Твоё следующее<br /><em>путешествие</em><br />начинается здесь.</> : <>Открой мир<br /><em>по-своему.</em></>}</h1>
-          <p className="dashboard-lead">{user ? `Привет, ${user.display_name}. Собирай идеи, планируй маршруты и сохраняй впечатления.` : 'Планируй путешествия, сохраняй впечатления и открывай новые места.'}</p>
-
-        </div>
-        <div className="hero-visual" aria-label="Декоративная стеклянная метка путешествия">
-          <div className="hero-visual__halo hero-visual__halo--outer" />
-          <div className="hero-visual__halo hero-visual__halo--inner" />
-          <div className="hero-visual__shine" />
-          <div className="hero-pin"><div className="hero-pin__core"><MapPin strokeWidth={1.25} /></div><span className="hero-pin__glint" /></div>
-          <span className="hero-visual__dot hero-visual__dot--one" /><span className="hero-visual__dot hero-visual__dot--two" />
-        </div>
-      </section>
-
-      <section className="home-lower" id="my-trips">
-        <div className="collection-panel glass-panel">
-          <div className="panel-heading"><div><p className="eyebrow">ПУТЕШЕСТВИЯ</p><h2>{user ? 'Мои поездки' : 'Начни свою историю'}</h2></div>{user && trips.length > 0 && <span className="collection-count">{trips.length} {trips.length === 1 ? 'поездка' : 'поездок'}</span>}</div>
-          {!user ? <div className="collection-empty"><div className="collection-empty__image" aria-hidden="true" /><div className="collection-empty__copy"><h3>Мир ближе,<br /><em>чем кажется.</em></h3><p>Создай аккаунт, чтобы собирать места, планировать путешествия и хранить маршруты в одном пространстве.</p><Link className="text-link" to="/register">Создать аккаунт <ArrowUpRight size={15} /></Link></div></div>
-            : loading ? <div className="home-state"><span className="loader" /> Загружаем твои путешествия</div>
-            : error ? <div className="home-state home-state--error"><p>Не удалось загрузить поездки: {error}</p><button className="text-link" onClick={loadTrips}>Повторить <ArrowRight size={15} /></button></div>
-            : trips.length ? <div className="trip-grid">{trips.map((trip, index) => <TripCard key={trip.id} trip={trip} index={index} />)}</div>
-            : <div className="collection-empty collection-empty--first"><div className="collection-empty__image" aria-hidden="true" /><div className="collection-empty__copy"><h3>Пока здесь<br /><em>чистый лист.</em></h3><p>Самое время придумать путешествие, которое захочется вспоминать.</p></div></div>}
-        </div>
-
-        <aside className="home-aside">
-          <div className="quick-panel glass-panel">
-            <div className="panel-heading panel-heading--compact"><h2>Быстрые действия</h2><span className="panel-sparkle"><Sparkles size={15} /></span></div>
-            <div className="quick-actions">
-              {user ? <button className="quick-action" onClick={() => setModal(true)}><span><Plus /></span><b>Новая<br />поездка</b></button> : <Link className="quick-action" to="/login"><span><Plus /></span><b>Новая<br />поездка</b></Link>}
-              {user ? <a className="quick-action" href="#my-trips"><span><Map /></span><b>Мои<br />маршруты</b></a> : <Link className="quick-action" to="/login"><span><Map /></span><b>Мои<br />маршруты</b></Link>}
-              <Link className="quick-action" to="/recommendations"><span><Compass /></span><b>Подбор по<br />бюджету</b></Link>
-            </div>
+    <main className="page-wrap journeys">
+      {sessionLoading || sessionError ? <section className="trip-panel section-status">
+        {sessionError ? <>
+          <h1>Не удалось проверить сессию</h1>
+          <p role="alert">{sessionError}</p>
+          <button className="button button--primary" onClick={retrySession}>Повторить</button>
+        </> : <p role="status">Проверяем сессию…</p>}
+      </section> : user ? <>
+        <section className="journeys-heading">
+          <h1>Мои поездки</h1>
+          <div className="journeys-actions">
+            <Link to="/recommendations"><Compass /> Подобрать поездку</Link>
+            <button type="button" className="button button--primary" onClick={() => setModal(true)}><Plus /> Новая поездка</button>
           </div>
-        </aside>
-      </section>
+        </section>
+        {error ? <section className="trip-panel section-status">
+          <p role="alert">{error}</p><button className="button button--primary" onClick={() => setAttempt((value) => value + 1)}>Повторить</button>
+        </section> : trips === null ? <p className="trip-panel" role="status">Загружаем поездки…</p>
+          : trips.length ? <TripShelf trips={trips} />
+          : <section className="trip-panel journeys-empty">
+            <span className="journeys-empty__icon"><MapPin size={26} /></span>
+            <h2>Пока нет поездок</h2>
+            <p>Создай первую поездку, чтобы сохранить места и составить план по дням.</p>
+            <button type="button" className="button button--primary" onClick={() => setModal(true)}><Plus size={18} /> Создать поездку</button>
+          </section>}
+      </> : <section className="welcome">
+        <div className="welcome-copy">
+          <h1>Путешествие начинается с плана</h1>
+          <p>Собирай места на карте, составляй маршрут по дням и веди общий бюджет с попутчиками.</p>
+          <Link to="/register" className="button button--primary">Создать аккаунт <ArrowUpRight size={18} /></Link>
+        </div>
+        <div className="welcome-image" aria-hidden="true" />
+      </section>}
     </main>
     {modal && <TripFormModal onClose={() => setModal(false)} onCreate={createTrip} />}
   </div>

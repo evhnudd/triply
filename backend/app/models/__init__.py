@@ -205,3 +205,17 @@ class ExpenseShare(Base):
     trip_id: Mapped[int] = mapped_column(BigInteger)
     user_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     amount: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+
+class CityCostProfile(Base):
+    __tablename__ = "city_cost_profiles"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    city_name: Mapped[str] = mapped_column(String(120))
+    iata: Mapped[str | None] = mapped_column(String(3))
+    center_lat: Mapped[Decimal] = mapped_column(Numeric(9, 6))
+    center_lng: Mapped[Decimal] = mapped_column(Numeric(9, 6))
+    tier: Mapped[str] = mapped_column(ENUM("economy", "standard", "comfort", name="cost_tier", create_type=False))
+    stay_per_night: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    food_per_day: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    local_transport_per_day: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    avg_ticket: Mapped[Decimal] = mapped_column(Numeric(12, 2))

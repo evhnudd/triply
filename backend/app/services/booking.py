@@ -44,10 +44,10 @@ def booking_links(data: RecommendationIn) -> dict[str, str | bool]:
         flights += (
             f"search/{origin}{data.start_date:%d%m}{destination}{data.end_date:%d%m}{data.travelers_count}"
         )
-    city = HOTEL_DESTINATIONS[data.destination_name]
+    city = HOTEL_DESTINATIONS.get(data.destination_name)
     hotels = f"https://travel.yandex.ru/hotels/{city}/?" + urlencode({
         "checkinDate": data.start_date.isoformat(),
         "checkoutDate": data.end_date.isoformat(),
         "adults": data.travelers_count,
-    })
+    }) if city else "https://travel.yandex.ru/hotels/"
     return {"flights": flights, "flights_prefilled": prefilled, "hotels": hotels}

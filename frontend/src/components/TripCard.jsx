@@ -1,18 +1,22 @@
-import { ArrowUpRight, CalendarDays, Users } from 'lucide-react'
+import TripCover from './TripCover'
+import { ArrowRight, CalendarDays, Users } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { formatDateRange, tripImage } from '../lib/format'
-import { assetUrl } from '../lib/api'
+import { formatDateRange } from '../lib/format'
 
-export default function TripCard({ trip, index = 0 }) {
-  return (
-    <Link to={`/trips/${trip.id}`} className={`trip-tile trip-tile--${index % 3}`}>
-      <div className="trip-tile__image" style={{ backgroundImage: `url("${trip.cover_image_url ? assetUrl(trip.cover_image_url) : tripImage(trip.destination_name)}")` }} />
-      <div className="trip-tile__shade" />
-      <div className="trip-tile__top"><span className="eyebrow">{trip.destination_name}</span><span className="round-arrow"><ArrowUpRight size={17} /></span></div>
-      <div className="trip-tile__bottom">
-        <h2>{trip.title}</h2>
-        <div className="trip-tile__meta"><span><CalendarDays size={14} />{formatDateRange(trip.start_date, trip.end_date)}</span><span><Users size={14} />{trip.travelers_count}</span></div>
+export default function TripCard({ trip, featured = false, idea = false }) {
+  return <Link to={idea ? '/recommendations' : `/trips/${trip.id}`}
+    state={idea ? { destination: trip.destination_name } : undefined}
+    className={featured ? 'journey-card featured' : 'journey-card'}>
+    <div className="journey-card__cover"><TripCover trip={trip} /></div>
+    <div className="journey-card__body">
+      <h3>{trip.title}</h3>
+      <div className="journey-card__meta">
+        {idea ? <span>Идея для поездки</span> : <>
+          <span><CalendarDays />{formatDateRange(trip.start_date, trip.end_date)}</span>
+          <span aria-label={`Путешественники: ${trip.travelers_count}`}><Users />{trip.travelers_count}</span>
+        </>}
+        <ArrowRight className="journey-arrow" aria-hidden="true" />
       </div>
-    </Link>
-  )
+    </div>
+  </Link>
 }

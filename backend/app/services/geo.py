@@ -8,7 +8,7 @@ import json
 from datetime import UTC, datetime, timedelta
 
 import httpx
-from sqlalchemy import delete
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -75,6 +75,9 @@ def parse_photon(payload: dict) -> list[dict]:
 
 
 class GeoProvider:
+    def cities(self, query: str) -> list[dict]:
+        return []
+
     def search(self, query: str, lat: float | None, lng: float | None, limit: int) -> list[dict]:
         raise NotImplementedError
 
@@ -83,6 +86,10 @@ class GeoProvider:
 
 
 class PhotonProvider(GeoProvider):
+    def cities(self, query: str) -> list[dict]:
+        payload = self._get("/api/", {"q": query, "limit": 5, "layer": "city"})
+        return parse_photon(payload)
+
     def _get(self, path: str, params: dict) -> dict:
         try:
             resp = httpx.get(
@@ -117,6 +124,10 @@ class CachedGeo:
         raw = json.dumps({"p": "photon", "k": kind, **params}, sort_keys=True, ensure_ascii=False)
         return hashlib.sha256(raw.encode()).hexdigest()
 
+    def cities(self, query: str) -> list[dict]:
+        q = " ".join(query.lower().split())
+        return self._cached("city", {"q": q}, lambda: self.provider.cities(q))
+
     def _cached(self, kind: str, params: dict, fetch) -> list[dict]:
         key = self._key(kind, params)
         now = datetime.now(UTC)
@@ -124,12 +135,9 @@ class CachedGeo:
         if row is not None and row.expires_at > now:
             return row.response["items"]
         items = fetch()
-        self.db.execute(delete(ExternalCache).where(ExternalCache.cache_key == key))
-        self.db.add(
-            ExternalCache(
-                cache_key=key, response={"items": items}, expires_at=now + timedelta(days=settings.geo_cache_days)
-            )
-        )
+        values = {"response": {"items": items}, "expires_at": now + timedelta(days=settings.geo_cache_days)}
+        statement = insert(ExternalCache).values(cache_key=key, **values)
+        self.db.execute(statement.on_conflict_do_update(index_elements=["cache_key"], set_=values))
         self.db.commit()
         return items
 

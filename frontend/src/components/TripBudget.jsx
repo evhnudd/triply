@@ -25,13 +25,23 @@ export default function TripBudget({ path, members, activities, budget, editable
 
   if (!budget) return <p className="trip-panel">Загружаем бюджет…</p>
   const { summary, expenses } = budget
+  const peak = Math.max(1, ...summary.categories.flatMap(row => [Number(row.planned), Number(row.actual)]))
+  const progress = Number(summary.planned) > 0 ? 100 * Number(summary.actual) / Number(summary.planned) : null
   return <section className="trip-panels">
     <article className="trip-panel">
       <h2>Общий бюджет</h2>
       <dl className="budget-totals">{Object.entries({ budget_limit: 'Лимит', planned: 'План', actual: 'Потрачено', forecast: 'Прогноз', remaining: 'Остаток' }).map(([key, label]) => <div key={key}><dt>{label}</dt><dd>{money(summary[key])}</dd></div>)}</dl>
+      <p>Прогноз включает расходы и ещё не оплаченные активности. Остаток — разница между лимитом и прогнозом.</p>
+      {progress !== null && <div className="budget-progress">
+        <strong>Потрачено {progress.toLocaleString('ru-RU', { maximumFractionDigits: 1 })}% от плана</strong>
+        <progress value={Math.min(progress, 100)} max="100" aria-label="Доля потраченного от плана" />
+        {progress > 100 && <span>Сверх плана — {money(Number(summary.actual) - Number(summary.planned))}</span>}
+      </div>}
       <h3>По категориям</h3>
-      <div className="budget-table"><table><thead><tr><th>Категория</th><th>План</th><th>Факт</th></tr></thead><tbody>
-        {summary.categories.map((row) => <tr key={row.category}><th scope="row">{categories[row.category]}</th><td>{money(row.planned)}</td><td>{money(row.actual)}</td></tr>)}
+      <div className="budget-table"><table><thead><tr><th>Категория</th><th><span className="chart-key" />План</th><th><span className="chart-key actual" />Факт</th></tr></thead><tbody>
+        {summary.categories.map((row) => <tr key={row.category}><th scope="row">{categories[row.category]}</th>{['planned','actual'].map(key =>
+          <td key={key}>{money(row[key])}<div className="budget-bar" aria-hidden="true"><i className={key} style={{width: (Number(row[key]) / peak * 100) + '%'}} /></div></td>)}
+        </tr>)}
       </tbody></table></div>
       {editable && <button className="text-action" onClick={() => setPlan(Object.fromEntries(summary.categories.map((row) => [row.category, row.planned])))}>Изменить план</button>}
       {editable && plan && <form className="budget-form" onSubmit={(event) => {
@@ -80,7 +90,12 @@ export default function TripBudget({ path, members, activities, budget, editable
         }}>Удалить</button></>}
       </div>)}
     </article>
-    <article className="trip-panel"><h2>Кто кому должен</h2>
+    <article className="trip-panel"><h2>Баланс участников</h2>
+      <p>Плюс означает, что участнику должны вернуть деньги. Минус показывает его долг.</p>
+      {summary.balances.map(item => <div key={item.user_id} className="trip-panel-row">
+        <span>{name(item.user_id)}</span><strong>{Number(item.amount) > 0 ? '+' : ''}{money(item.amount)}</strong>
+      </div>)}
+      <h3>Кто кому должен</h3>
       {summary.transfers.length ? summary.transfers.map((transfer) => <p key={`${transfer.from_user_id}-${transfer.to_user_id}`}>{name(transfer.from_user_id)} → {name(transfer.to_user_id)} <strong>{money(transfer.amount)}</strong></p>) : <p>Долгов нет.</p>}
     </article>
     {error && <p className="inline-error" role="alert">{error}</p>}

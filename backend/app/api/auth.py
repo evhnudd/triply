@@ -1,5 +1,6 @@
 from fastapi import APIRouter, status
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
 
 from app.core.deps import CurrentUser, DbSession
 from app.core.errors import ApiError
@@ -12,10 +13,15 @@ router = APIRouter(tags=["Аккаунт"])
 
 @router.post("/auth/register", response_model=TokenOut, status_code=status.HTTP_201_CREATED, summary="Регистрация")
 def register(data: RegisterIn, db: DbSession):
-    if db.scalar(select(User.id).where(User.email == data.email)):
+    statement = (
+        insert(User)
+        .values(email=data.email, password_hash=hash_password(data.password), display_name=data.display_name)
+        .on_conflict_do_nothing(index_elements=[User.email])
+        .returning(User)
+    )
+    user = db.scalars(statement).one_or_none()
+    if user is None:
         raise ApiError(409, "email_taken", "Этот email уже зарегистрирован")
-    user = User(email=data.email, password_hash=hash_password(data.password), display_name=data.display_name)
-    db.add(user)
     db.commit()
     return TokenOut(access_token=create_access_token(user.id), user=UserOut.model_validate(user))
 
