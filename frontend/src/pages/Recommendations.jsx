@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { ArrowLeft, ArrowUpRight, Check, Landmark, Trees, Footprints, Minus, Plus } from 'lucide-react'
 import Header from '../components/Header'
 import TripCover from '../components/TripCover'
+import BookingLinks from '../components/BookingLinks'
 import { api } from '../lib/api'
 import './Recommendations.css'
 
@@ -208,6 +209,7 @@ export default function Recommendations() {
             {data.destination_name} · {Number(packages[0].shortfall) ? 'выше бюджета' : 'от ' + money(packages[0].total)}
           </button>)}</div>}
         <h3>{current.data.origin} → {current.data.destination_name}</h3>
+        <BookingLinks booking={current.packages[0].booking} />
         {current.packages[0].average_rates && <p className="rate-note">Для этого города пока нет местных цен. Жильё, питание и транспорт оценили по средним ставкам восьми городов России. Входные билеты не учтены. Места можно добавить на карте после создания поездки.</p>}
         {error && <p role="alert">{error}</p>}
         <div className="estimate-grid">

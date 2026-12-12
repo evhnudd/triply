@@ -17,6 +17,7 @@ from app.schemas import (
     TripUpdate,
 )
 from app.services import trips as svc
+from app.services.booking import booking_links
 from app.services.locations import resolve
 
 router = APIRouter(tags=["Поездки и дни"])
@@ -33,6 +34,7 @@ def build_detail(db, trip: Trip, role: TripRole) -> TripDetail:
         by_day.setdefault(a.day_id, []).append(ActivityOut.model_validate(a))
     return TripDetail(
         **TripOut.model_validate(trip).model_dump(),
+        booking=booking_links(trip),
         my_role=role,
         days=[
             DayOut(

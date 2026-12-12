@@ -19,8 +19,8 @@ from app.models import (
     TripMember,
     TripRole,
 )
-from app.schemas import TripDetail
-from app.schemas.recommendations import ApplyIn, BookingLinks, Package, RecommendationIn
+from app.schemas import BookingLinks, TripDetail
+from app.schemas.recommendations import ApplyIn, Package, RecommendationIn
 from app.services.booking import booking_links
 from app.services.city_profiles import CITIES, City
 from app.services.geo import CachedGeo
@@ -77,7 +77,7 @@ def apply_package(data: ApplyIn, user: CurrentUser, db: DbSession, provider: Pro
 
     trip = Trip(
         title=f"Поездка в {data.destination_name}"[:120], destination_name=data.destination_name,
-        description=f"Город отправления — {data.origin}",
+        origin=data.origin,
         start_date=data.start_date, end_date=data.end_date, travelers_count=data.travelers_count,
         flight_offer_url=str(data.flight_offer_url) if data.flight_offer_url else None,
         hotel_offer_url=str(data.hotel_offer_url) if data.hotel_offer_url else None,

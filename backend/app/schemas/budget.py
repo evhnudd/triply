@@ -68,6 +68,9 @@ class BudgetSummary(BaseModel):
     planned: MoneyOut
     actual: MoneyOut
     forecast: MoneyOut
+    unpaid_estimate: MoneyOut
+    limit_remaining: MoneyOut | None
+    plan_remaining: MoneyOut | None
     remaining: MoneyOut | None
     categories: list[CategorySummary]
     balances: list[BalanceOut]

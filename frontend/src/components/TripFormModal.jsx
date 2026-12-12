@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 
-const initial = { title: '', destination_name: '', description: '', start_date: '', end_date: '', travelers_count: 1, budget_limit: '' }
+const initial = { origin: '', title: '', destination_name: '', description: '', start_date: '', end_date: '', travelers_count: 1, budget_limit: '' }
 
 export default function TripFormModal({ onClose, onCreate, initialTrip = null }) {
-  const [form, setForm] = useState(() => initialTrip ? { title: initialTrip.title || '', destination_name: initialTrip.destination_name || '', description: initialTrip.description || '', start_date: initialTrip.start_date || '', end_date: initialTrip.end_date || '', travelers_count: initialTrip.travelers_count || 1, budget_limit: initialTrip.budget_limit ?? '' } : initial)
+  const [form, setForm] = useState(() => initialTrip ? { origin: initialTrip.origin || '', title: initialTrip.title || '', destination_name: initialTrip.destination_name || '', description: initialTrip.description === 'Город отправления — ' + initialTrip.origin ? '' : initialTrip.description || '', start_date: initialTrip.start_date || '', end_date: initialTrip.end_date || '', travelers_count: initialTrip.travelers_count || 1, budget_limit: initialTrip.budget_limit ?? '' } : initial)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const dialog = useRef(null)
@@ -25,7 +25,7 @@ export default function TripFormModal({ onClose, onCreate, initialTrip = null })
     if (form.end_date < form.start_date) return setError('Дата окончания не может быть раньше даты начала.')
     if ((new Date(`${form.end_date}T00:00:00Z`) - new Date(`${form.start_date}T00:00:00Z`)) / 86400000 >= 60) return setError('Поездка может длиться до 60 дней включительно.')
     setBusy(true)
-    try { await onCreate({ ...form, title: form.title.trim(), destination_name: form.destination_name.trim(), travelers_count: Number(form.travelers_count), budget_limit: form.budget_limit === '' ? null : form.budget_limit }) }
+    try { await onCreate({ ...form, origin: form.origin.trim() || null, title: form.title.trim(), destination_name: form.destination_name.trim(), travelers_count: Number(form.travelers_count), budget_limit: form.budget_limit === '' ? null : form.budget_limit }) }
     catch (e) {
       const field = e.details?.[0]?.loc?.at(-1)
       if (field === 'budget_limit') setError('Укажи бюджет от 0 до 9 999 999 999,99 ₽.')
@@ -42,7 +42,8 @@ export default function TripFormModal({ onClose, onCreate, initialTrip = null })
       <h2 id="trip-form-title" className="modal-title">{initialTrip ? 'Изменить поездку' : 'Новая поездка'}</h2>
       <form className="form-grid" onSubmit={submit}>
         <label className="field field--wide">Название поездки<input required maxLength="120" value={form.title} onChange={(e) => update('title', e.target.value)} placeholder="Например, Лето у озера Комо" /></label>
-        <label className="field field--wide">Страна, регион или город<input required maxLength="200" value={form.destination_name} onChange={(e) => update('destination_name', e.target.value)} placeholder="Город, регион или страна" /></label>
+        <label className="field">Откуда (необязательно)<input maxLength="100" value={form.origin} onChange={(e) => update('origin', e.target.value)} placeholder="Город отправления" /></label>
+        <label className="field">Куда<input required maxLength="200" value={form.destination_name} onChange={(e) => update('destination_name', e.target.value)} placeholder="Город, регион или страна" /></label>
         <label className="field field--wide">Короткое описание<textarea rows="2" value={form.description} onChange={(e) => update('description', e.target.value)} placeholder="Что хочется увидеть?" /></label>
         <label className="field">Начало поездки<input type="date" required value={form.start_date} onInput={(e) => update('start_date', e.currentTarget.value)} /></label>
         <label className="field">Окончание<input type="date" required min={form.start_date || undefined} value={form.end_date} onInput={(e) => update('end_date', e.currentTarget.value)} /></label>

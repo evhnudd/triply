@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, HttpUrl, field_validator, model_validator
 
-from app.schemas import MAX_TRIP_DAYS, Money, MoneyOut
+from app.schemas import MAX_TRIP_DAYS, BookingLinks, Money, MoneyOut
 
 Tier = Literal["economy", "standard", "comfort"]
 Interest = Literal["culture", "nature", "city"]
@@ -49,12 +49,6 @@ class SuggestedPlace(BaseModel):
 class SuggestedDay(BaseModel):
     day_number: int
     places: list[SuggestedPlace]
-
-
-class BookingLinks(BaseModel):
-    flights: str
-    flights_prefilled: bool
-    hotels: str
 
 
 class Package(BaseModel):

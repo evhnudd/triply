@@ -151,9 +151,13 @@ def budget_summary(access: ViewerAccess, db: DbSession):
         )
     ) or ZERO
     total_actual = sum(actual.values(), ZERO)
+    planned = sum(plan.values(), ZERO)
     forecast = total_actual + unpaid_estimate
     return BudgetSummary(
-        budget_limit=trip.budget_limit, planned=sum(plan.values(), ZERO), actual=total_actual,
+        budget_limit=trip.budget_limit, planned=planned, actual=total_actual,
+        unpaid_estimate=unpaid_estimate,
+        limit_remaining=None if trip.budget_limit is None else trip.budget_limit - total_actual,
+        plan_remaining=planned - total_actual if planned else None,
         forecast=forecast, remaining=None if trip.budget_limit is None else trip.budget_limit - forecast,
         categories=[
             CategorySummary(category=category, planned=plan.get(category, ZERO), actual=actual[category])

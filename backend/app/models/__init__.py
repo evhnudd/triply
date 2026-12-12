@@ -62,6 +62,7 @@ class Trip(Base):
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     title: Mapped[str] = mapped_column(String(120))
     description: Mapped[str | None] = mapped_column(Text)
+    origin: Mapped[str | None] = mapped_column(String(100))
     destination_name: Mapped[str] = mapped_column(String(200))
     center_lat: Mapped[Decimal | None] = mapped_column(Numeric(9, 6))
     center_lng: Mapped[Decimal | None] = mapped_column(Numeric(9, 6))

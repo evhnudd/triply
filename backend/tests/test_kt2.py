@@ -56,6 +56,9 @@ def test_budget_from_two_accounts(client, auth):
     assert client.put(f"{budget}/plan", headers=guest, json={"amounts": {"activities": "450.00"}}).status_code == 200
     summary = client.get(f"{budget}/summary", headers=auth).json()
     assert summary["forecast"] == "300.00"
+    assert summary["unpaid_estimate"] == "300.00"
+    assert summary["limit_remaining"] == "1000.00"
+    assert summary["plan_remaining"] == "450.00"
     data = {
         "title": "Музей", "category": "activities", "amount": "101.01",
         "paid_by": owner_id, "split_between": [guest_id, owner_id], "activity_id": activity_id,
@@ -72,6 +75,9 @@ def test_budget_from_two_accounts(client, auth):
     summary = client.get(f"{budget}/summary", headers=auth).json()
     assert summary["planned"] == "450.00"
     assert summary["actual"] == summary["forecast"] == "101.01"
+    assert summary["unpaid_estimate"] == "0.00"
+    assert summary["limit_remaining"] == "898.99"
+    assert summary["plan_remaining"] == "348.99"
     assert summary["remaining"] == "898.99"
     assert summary["transfers"] == [{"from_user_id": guest_id, "to_user_id": owner_id, "amount": "50.51"}]
 

@@ -1,4 +1,5 @@
 import TripCover from '../components/TripCover'
+import BookingLinks from '../components/BookingLinks'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { MapContainer, Marker, Polyline, Popup, TileLayer, useMap, useMapEvents } from 'react-leaflet'
@@ -389,15 +390,9 @@ function TripWorkspace({ tripId }) {
       <Link to="/" className="back-link"><ArrowLeft size={15} /> Все путешествия</Link>
       <section className="trip-hero">
         <TripCover trip={trip} />
-        <div className="trip-hero__content"><p className="eyebrow">{trip.destination_name}</p><h1>{trip.title}</h1>{trip.description && <p>{trip.description}</p>}<div className="trip-hero__meta"><span><CalendarDays size={15} />{formatDateRange(trip.start_date, trip.end_date)}</span><span><Users size={15} />Путешественники: {trip.travelers_count}</span><span>Дней: {trip.days_count || trip.days.length}</span>{trip.my_role === 'owner' && <div className="trip-hero__actions"><button className="trip-edit" onClick={() => setEditTrip(true)}>Изменить поездку</button><button className="trip-delete" onClick={deleteTrip}><Trash2 size={14} /> Удалить</button></div>}</div></div>
+        <div className="trip-hero__content"><p className="eyebrow">{trip.destination_name}</p><h1>{trip.title}</h1>{trip.origin && <p>{trip.origin} → {trip.destination_name}</p>}{trip.description && trip.description !== 'Город отправления — ' + trip.origin && <p>{trip.description}</p>}<div className="trip-hero__meta"><span><CalendarDays size={15} />{formatDateRange(trip.start_date, trip.end_date)}</span><span><Users size={15} />Путешественники: {trip.travelers_count}</span><span>Дней: {trip.days_count || trip.days.length}</span>{trip.my_role === 'owner' && <div className="trip-hero__actions"><button className="trip-edit" onClick={() => setEditTrip(true)}>Изменить поездку</button><button className="trip-delete" onClick={deleteTrip}><Trash2 size={14} /> Удалить</button></div>}</div></div>
       </section>
-      {(trip.flight_offer_url || trip.hotel_offer_url) && <section className="trip-panel trip-bookings">
-        <h2>Билеты и жильё</h2>
-        <div className="booking-links">
-          {trip.flight_offer_url && <a className="button button--light" href={trip.flight_offer_url} target="_blank" rel="noopener noreferrer">Открыть выбранные билеты</a>}
-          {trip.hotel_offer_url && <a className="button button--light" href={trip.hotel_offer_url} target="_blank" rel="noopener noreferrer">Открыть выбранное жильё</a>}
-        </div>
-      </section>}
+      <BookingLinks trip={trip} booking={trip.booking} />
       {loadError && <SectionStatus error={loadError} retry={load} />}
       {error && <div className="inline-error" role="alert">{error}<button aria-label="Закрыть сообщение" onClick={() => setError('')}><X size={14} /></button></div>}
       <div className="detail-toolbar"><div className="detail-tabs"><button aria-pressed={tab === 'itinerary'} className={tab === 'itinerary' ? 'is-active' : ''} onClick={() => setTab('itinerary')}>План поездки</button><button aria-pressed={tab === 'map'} className={tab === 'map' ? 'is-active' : ''} onClick={() => { if (tab !== 'map') { setRoute(null); setSelectedLeg(null) }; setTab('map') }}>Карта и места</button>

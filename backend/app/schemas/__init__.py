@@ -63,6 +63,7 @@ class _TripDates(BaseModel):
 
 
 class TripCreate(_TripDates):
+    origin: str | None = Field(default=None, min_length=1, max_length=100)
     title: str = Field(min_length=1, max_length=120)
     description: str | None = None
     destination_name: str = Field(min_length=1, max_length=200)
@@ -77,6 +78,7 @@ class TripCreate(_TripDates):
 
 
 class TripUpdate(_TripDates):
+    origin: str | None = Field(default=None, min_length=1, max_length=100)
     title: str | None = Field(default=None, min_length=1, max_length=120)
     description: str | None = None
     destination_name: str | None = Field(default=None, min_length=1, max_length=200)
@@ -91,6 +93,7 @@ class TripUpdate(_TripDates):
 
 
 class TripOut(ORM):
+    origin: str | None
     id: int
     title: str
     description: str | None
@@ -201,7 +204,15 @@ class DayOut(ORM):
     activities: list[ActivityOut]
 
 
+class BookingLinks(BaseModel):
+    flights: str
+    flights_prefilled: bool
+    hotels: str
+    hotels_prefilled: bool
+
+
 class TripDetail(TripOut):
+    booking: BookingLinks
     my_role: TripRole
     days: list[DayOut]
     unassigned: list[ActivityOut]

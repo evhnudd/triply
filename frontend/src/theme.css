@@ -559,3 +559,22 @@
   .trip-detail .activity-order { flex-wrap: wrap; }
   .budget-table td, .budget-table th { padding: .6rem .24rem; font-size: .9rem; }
 }
+
+.travel-search { display: flex; gap: .75rem 1.25rem; align-items: center; flex-wrap: wrap; margin-block: 1rem 1.5rem; }
+.travel-search .booking-links { padding: 0; }
+.travel-search a {
+  display: inline-flex; gap: .5rem; align-items: center; justify-content: center;
+  font-weight: 550; padding: .65rem 1rem; min-height: 46px; border-radius: 30px;
+  background: var(--surface); color: var(--accent); border: 1px solid var(--surface-line);
+}
+.travel-search a:hover { background: var(--surface-soft); border-color: var(--accent); }
+.travel-search small { font-size: .94rem; line-height: 1.45; color: var(--surface-muted); flex: 1 1 280px; }
+.budget-totals dd { overflow-wrap: anywhere; }
+.over-budget { color: var(--error); }
+.budget-forecast { display: grid; gap: .3rem; }
+.budget-forecast strong { color: var(--surface-ink); }
+@media (max-width: 580px) {
+  .travel-search .booking-links { width: 100%; gap: .45rem; }
+  .travel-search a { flex: 1 1 145px; padding-inline: .5rem; font-size: .95rem; }
+  .travel-search a svg:last-child { display: none; }
+}

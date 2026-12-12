@@ -4,6 +4,7 @@ import { api } from '../lib/api'
 const categories = { transport: 'Транспорт', accommodation: 'Жильё', food: 'Еда', activities: 'Активности', shopping: 'Покупки', other: 'Другое' }
 const rubles = new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB' })
 const money = (value) => value == null ? '—' : rubles.format(value)
+const magnitude = value => money(String(value).replace(/^-/, ''))
 const emptyExpense = { title: '', category: 'food', amount: '', paid_by: '', split_between: [], activity_id: '' }
 
 export default function TripBudget({ path, members, activities, budget, editable, refresh }) {
@@ -30,12 +31,28 @@ export default function TripBudget({ path, members, activities, budget, editable
   return <section className="trip-panels">
     <article className="trip-panel">
       <h2>Общий бюджет</h2>
-      <dl className="budget-totals">{Object.entries({ budget_limit: 'Лимит', planned: 'План', actual: 'Потрачено', forecast: 'Прогноз', remaining: 'Остаток' }).map(([key, label]) => <div key={key}><dt>{label}</dt><dd>{money(summary[key])}</dd></div>)}</dl>
-      <p>Прогноз включает расходы и ещё не оплаченные активности. Остаток — разница между лимитом и прогнозом.</p>
+      <dl className="budget-totals">
+        <div><dt>Лимит</dt><dd>{summary.budget_limit == null ? 'Не задан' : money(summary.budget_limit)}</dd></div>
+        <div><dt>План</dt><dd>{money(summary.planned)}</dd></div>
+        <div><dt>Потрачено</dt><dd>{money(summary.actual)}</dd></div>
+        {summary.limit_remaining != null && <div>
+          <dt>{Number(summary.limit_remaining) < 0 ? 'Сверх лимита' : 'Осталось от лимита'}</dt>
+          <dd className={Number(summary.limit_remaining) < 0 ? 'over-budget' : ''}>{magnitude(summary.limit_remaining)}</dd>
+        </div>}
+      </dl>
+      {Number(summary.unpaid_estimate) > 0 && <p className="budget-forecast">
+        <strong>С учётом будущих оплат ≈ {money(summary.forecast)}</strong>
+        <span>К расходам добавили {money(summary.unpaid_estimate)} за активности без записанной оплаты.
+          {summary.remaining != null && (Number(summary.remaining) < 0
+            ? ' Лимит будет превышен на ' + magnitude(summary.remaining) + '.'
+            : ' После оплаты останется ' + money(summary.remaining) + '.')}</span>
+      </p>}
       {progress !== null && <div className="budget-progress">
         <strong>Потрачено {progress.toLocaleString('ru-RU', { maximumFractionDigits: 1 })}% от плана</strong>
         <progress value={Math.min(progress, 100)} max="100" aria-label="Доля потраченного от плана" />
-        {progress > 100 && <span>Сверх плана — {money(Number(summary.actual) - Number(summary.planned))}</span>}
+        {summary.plan_remaining != null && (Number(summary.plan_remaining) < 0
+          ? <span>Сверх плана — {magnitude(summary.plan_remaining)}</span>
+          : <div>Осталось от плана — <b>{money(summary.plan_remaining)}</b></div>)}
       </div>}
       <h3>По категориям</h3>
       <div className="budget-table"><table><thead><tr><th>Категория</th><th><span className="chart-key" />План</th><th><span className="chart-key actual" />Факт</th></tr></thead><tbody>

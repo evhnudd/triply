@@ -135,3 +135,20 @@ def test_anapa_with_free_input(client, auth):
     assert [item["total"] for item in packages] == ["33543.00", "41486.25", "51699.00"]
     assert all(item["average_rates"] and len(item["days"]) == 7 for item in packages)
     assert all(item["reserve"] == "10000.00" for item in packages)
+
+
+def test_search_links_follow_saved_trip_edits(client, auth):
+    data = {**TRIP, "destination_name": "Анапа, RU", "tier": "economy"}
+    trip = client.post(f"{API}/recommendations/apply", headers=auth, json=data).json()
+    assert trip["origin"] == "Москва"
+    assert "MOW0105AAQ04052" in trip["booking"]["flights"]
+    assert "/anapa/" in trip["booking"]["hotels"]
+    changed = client.patch(f"{API}/trips/{trip['id']}", headers=auth, json={
+        "origin": "Екатеринбург", "destination_name": "Казань", "travelers_count": 3, "end_date": "2027-05-05",
+    }).json()
+    assert "SVX0105KZN05053" in changed["booking"]["flights"]
+    assert "/kazan/" in changed["booking"]["hotels"] and "adults=3" in changed["booking"]["hotels"]
+    links = client.patch(f"{API}/trips/{trip['id']}", headers=auth, json={
+        "origin": None, "destination_name": "Томск",
+    }).json()["booking"]
+    assert not links["flights_prefilled"] and not links["hotels_prefilled"]
