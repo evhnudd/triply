@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Response, status
 from sqlalchemy import func, select
 
-from app.core.deps import CurrentUser, DbSession, EditorAccess, OwnerAccess, ViewerAccess
+from app.core.deps import CurrentUser, DbSession, PlanEditor, PlanOwner, ViewerAccess
 from app.core.errors import ApiError
 from app.models import Activity, ItineraryDay, Place, Trip, TripMember, TripRole
 from app.schemas import (
@@ -35,6 +35,7 @@ def build_detail(db, trip: Trip, role: TripRole) -> TripDetail:
     return TripDetail(
         **TripOut.model_validate(trip).model_dump(),
         booking=booking_links(trip),
+        plan_version=trip.plan_version,
         my_role=role,
         days=[
             DayOut(
@@ -94,7 +95,7 @@ def get_trip(access: ViewerAccess, db: DbSession):
 
 
 @router.patch("/trips/{trip_id}", response_model=TripDetail, summary="Изменить поездку (только владелец)")
-def update_trip(data: TripUpdate, access: OwnerAccess, db: DbSession):
+def update_trip(data: TripUpdate, access: PlanOwner, db: DbSession):
     trip = access.trip
     changes = data.model_dump(exclude_unset=True)
     for field in ("title", "destination_name", "start_date", "end_date", "travelers_count"):
@@ -117,14 +118,14 @@ def update_trip(data: TripUpdate, access: OwnerAccess, db: DbSession):
 
 
 @router.delete("/trips/{trip_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Удалить поездку (только владелец)")
-def delete_trip(access: OwnerAccess, db: DbSession):
+def delete_trip(access: PlanOwner, db: DbSession):
     db.delete(access.trip)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.patch("/trips/{trip_id}/days/{day_id}", response_model=DayOut, summary="Название дня")
-def update_day(day_id: int, data: DayUpdate, access: EditorAccess, db: DbSession):
+def update_day(day_id: int, data: DayUpdate, access: PlanEditor, db: DbSession):
     day = svc.get_day(db, access.trip.id, day_id)
     day.title = data.title
     db.commit()
@@ -142,7 +143,7 @@ def update_day(day_id: int, data: DayUpdate, access: EditorAccess, db: DbSession
     response_model=list[ActivityOut],
     summary="Новый порядок активностей дня (после drag-and-drop)",
 )
-def reorder_day(day_id: int, data: DayOrderIn, access: EditorAccess, db: DbSession):
+def reorder_day(day_id: int, data: DayOrderIn, access: PlanEditor, db: DbSession):
     svc.get_day(db, access.trip.id, day_id)
     result = svc.reorder_day(db, access.trip.id, day_id, data.activity_ids)
     db.commit()

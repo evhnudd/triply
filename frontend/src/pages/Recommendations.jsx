@@ -40,13 +40,52 @@ function CityInput({ label, field, value, cities, change }) {
   </label>
 }
 
-function Estimate({ option, data, onApply, busy }) {
+function balanceAfterReserve(limit, option) {
+  return (Math.round(limit * 100) - Math.round(option.total * 100) - Math.round(option.reserve * 100)) / 100
+}
+
+function Comparison({ results, busy, selected, choice, onSelect }) {
+  const [tier, setTier] = useState('')
+  const [sort, setSort] = useState('city')
+  const rows = results.flatMap(({ data, packages }, index) => packages
+    .filter(option => !tier || option.tier === tier)
+    .map(option => ({ index, option, city: data.destination_name, left: balanceAfterReserve(data.budget_limit, option) })))
+  if (sort === 'price') rows.sort((a, b) => a.option.total - b.option.total)
+  return <section className="comparison" aria-label="Сравнение направлений">
+    <div className="compare-tools">
+      <div className="city-picks">{Object.entries({ '': 'Все уровни', ...tiers }).map(([id, label]) =>
+        <button key={id} type="button" aria-pressed={tier === id} onClick={() => setTier(id)}>{label}</button>)}</div>
+      <select aria-label="Сортировка вариантов" value={sort} onChange={event => setSort(event.target.value)}>
+        <option value="city">По городам</option><option value="price">Сначала дешевле</option>
+      </select>
+    </div>
+    <p>Остаток указан после вычета резерва. Минус показывает, сколько не хватает. Выбери вариант для подробностей.</p>
+    <div className="compare-scroll" tabIndex={0} role="region" aria-label="Стоимость по городам и уровням">
+      <table>
+        <thead><tr>{['Город и уровень', 'Стоимость', 'Остаток', 'Резерв', 'Жильё', 'Билеты туда и обратно'].map(label =>
+          <th key={label} scope="col">{label}</th>)}</tr></thead>
+        <tbody>{rows.map(({ index, city, option, left }) => {
+          const picked = index === selected && option.tier === choice
+          return <tr key={city + option.tier} data-selected={picked || undefined}>
+            <th scope="row"><button disabled={busy} aria-pressed={picked} onClick={() => onSelect(index, option.tier)}>
+              {city}<span>{tiers[option.tier]} ↘</span>
+            </button></th>
+            <td><b>{money(option.total)}</b></td><td className={left < 0 ? 'deficit' : ''}>{money(left)}</td>
+            <td>{money(option.reserve)}</td><td>{money(option.breakdown.accommodation)}</td><td>{money(option.breakdown.flights)}</td>
+          </tr>
+        })}</tbody>
+      </table>
+    </div>
+  </section>
+}
+
+function Estimate({ option, data, onApply, busy, highlighted }) {
   const { breakdown, reserve, total, days } = option
   const nights = days.length - 1
   const people = data.travelers_count
   const fits = Number(option.shortfall) === 0
-  const remaining = (Math.round(data.budget_limit * 100) - Math.round(total * 100) - Math.round(reserve * 100)) / 100
-  return <article className="estimate">
+  const remaining = balanceAfterReserve(data.budget_limit, option)
+  return <article className="estimate" data-picked={highlighted || undefined} tabIndex={-1}>
     <div className="estimate-title">
       <div><h3>{tiers[option.tier]}</h3><strong>≈ {money(total)}</strong></div>
       {fits && <span><Check size={17} /> В бюджете</span>}
@@ -85,6 +124,19 @@ export default function Recommendations() {
   const [form, setForm] = useState(() => ({ ...initial, destination_name: state?.destination || '' }))
   const [results, setResults] = useState([])
   const [selected, setSelected] = useState(0)
+  const [choice, setChoice] = useState('')
+  const estimates = useRef(null)
+
+  function viewOption(index, tier) {
+    setSelected(index)
+    setChoice(tier)
+    setError('')
+    requestAnimationFrame(() => {
+      const card = estimates.current?.querySelector('[data-picked]')
+      card?.focus({ preventScroll: true })
+      card?.scrollIntoView({ block: 'center' })
+    })
+  }
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
@@ -140,6 +192,7 @@ export default function Recommendations() {
       }))).filter(Boolean)
       plans.sort((a, b) => Number(a.packages[0].total) - Number(b.packages[0].total))
       setSelected(0)
+      setChoice('')
       setResults(plans)
     } catch (failure) { setError(failure.message) }
     finally { setBusy(false) }
@@ -204,18 +257,15 @@ export default function Recommendations() {
       {current && <section className="planner-results">
         <h2 ref={heading} tabIndex={-1}>Варианты на {money(form.budget_limit)}</h2>
         <p>Примерные расходы на всю группу. На непредвиденные траты оставляем 10% бюджета.</p>
-        {results.length > 1 && <div className="city-picks">{results.map(({ data, packages }, index) =>
-          <button key={data.destination_name} disabled={busy} aria-pressed={index === selected} onClick={() => { setSelected(index); setError('') }}>
-            {data.destination_name} · {Number(packages[0].shortfall) ? 'выше бюджета' : 'от ' + money(packages[0].total)}
-          </button>)}</div>}
+        <Comparison results={results} busy={busy} selected={selected} choice={choice} onSelect={viewOption} />
         <h3>{current.data.origin} → {current.data.destination_name}</h3>
         <BookingLinks booking={current.packages[0].booking} />
         {current.packages[0].average_rates && <p className="rate-note">Для этого города пока нет местных цен. Жильё, питание и транспорт оценили по средним ставкам восьми городов России. Входные билеты не учтены. Места можно добавить на карте после создания поездки.</p>}
         {error && <p role="alert">{error}</p>}
-        <div className="estimate-grid">
+        <div className="estimate-grid" ref={estimates}>
           {current.packages.map(option => (
             <Estimate key={current.data.destination_name + option.tier} option={option}
-              data={current.data} busy={busy} onApply={() => apply(option.tier)} />
+              data={current.data} highlighted={option.tier === choice} busy={busy} onApply={() => apply(option.tier)} />
           ))}
         </div>
       </section>}

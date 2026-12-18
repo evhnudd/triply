@@ -2,7 +2,7 @@ from fastapi import APIRouter, Response, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from app.core.deps import DbSession, EditorAccess, ViewerAccess
+from app.core.deps import DbSession, PlanEditor, ViewerAccess
 from app.core.errors import ApiError
 from app.models import Activity, Place
 from app.schemas import ActivityCreate, ActivityOut, ActivityUpdate, PlaceCreate, PlaceOut, PlaceUpdate
@@ -22,7 +22,7 @@ def list_places(access: ViewerAccess, db: DbSession):
     status_code=status.HTTP_201_CREATED,
     summary="Добавить место (вручную или из результата поиска)",
 )
-def create_place(data: PlaceCreate, access: EditorAccess, db: DbSession):
+def create_place(data: PlaceCreate, access: PlanEditor, db: DbSession):
     place = Place(**data.model_dump(), trip_id=access.trip.id, created_by=access.user.id)
     db.add(place)
     try:
@@ -34,7 +34,7 @@ def create_place(data: PlaceCreate, access: EditorAccess, db: DbSession):
 
 
 @router.patch("/trips/{trip_id}/places/{place_id}", response_model=PlaceOut, summary="Изменить место")
-def update_place(place_id: int, data: PlaceUpdate, access: EditorAccess, db: DbSession):
+def update_place(place_id: int, data: PlaceUpdate, access: PlanEditor, db: DbSession):
     place = svc.get_place(db, access.trip.id, place_id)
     for field, value in data.model_dump(exclude_unset=True).items():
         if field in ("name", "category") and value is None:
@@ -49,7 +49,7 @@ def update_place(place_id: int, data: PlaceUpdate, access: EditorAccess, db: DbS
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Удалить место (активности остаются, но без точки на карте)",
 )
-def delete_place(place_id: int, access: EditorAccess, db: DbSession):
+def delete_place(place_id: int, access: PlanEditor, db: DbSession):
     db.delete(svc.get_place(db, access.trip.id, place_id))
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
@@ -61,7 +61,7 @@ def delete_place(place_id: int, access: EditorAccess, db: DbSession):
     status_code=status.HTTP_201_CREATED,
     summary="Добавить активность в день или в «нераспределённые»",
 )
-def create_activity(data: ActivityCreate, access: EditorAccess, db: DbSession):
+def create_activity(data: ActivityCreate, access: PlanEditor, db: DbSession):
     trip_id = access.trip.id
     if data.day_id is not None:
         svc.get_day(db, trip_id, data.day_id)
@@ -81,11 +81,11 @@ def create_activity(data: ActivityCreate, access: EditorAccess, db: DbSession):
     response_model=ActivityOut,
     summary="Изменить активность или перенести в другой день",
 )
-def update_activity(activity_id: int, data: ActivityUpdate, access: EditorAccess, db: DbSession):
+def update_activity(activity_id: int, data: ActivityUpdate, access: PlanEditor, db: DbSession):
     trip_id = access.trip.id
     act = svc.get_activity(db, trip_id, activity_id)
     changes = data.model_dump(exclude_unset=True)
-    move = "day_id" in changes or "position" in changes
+    move = changes.get("day_id", act.day_id) != act.day_id or changes.get("position") is not None
     new_day = changes.pop("day_id", act.day_id)
     new_pos = changes.pop("position", None)
     if new_day is not None:
@@ -107,7 +107,7 @@ def update_activity(activity_id: int, data: ActivityUpdate, access: EditorAccess
 @router.delete(
     "/trips/{trip_id}/activities/{activity_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Удалить активность"
 )
-def delete_activity(activity_id: int, access: EditorAccess, db: DbSession):
+def delete_activity(activity_id: int, access: PlanEditor, db: DbSession):
     act = svc.get_activity(db, access.trip.id, activity_id)
     day_id = act.day_id
     db.delete(act)

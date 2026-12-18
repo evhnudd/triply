@@ -149,6 +149,7 @@ class PlaceOut(ORM):
 
 # ---------- Активности ----------
 class ActivityCreate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
     title: str = Field(min_length=1, max_length=200)
     day_id: int | None = None
     place_id: int | None = None
@@ -162,6 +163,7 @@ class ActivityCreate(BaseModel):
 class ActivityUpdate(BaseModel):
     """Все поля необязательны. Чтобы перенести в «нераспределённые», передайте day_id: null."""
 
+    model_config = ConfigDict(str_strip_whitespace=True)
     title: str | None = Field(default=None, min_length=1, max_length=200)
     day_id: int | None = None
     place_id: int | None = None
@@ -212,6 +214,7 @@ class BookingLinks(BaseModel):
 
 
 class TripDetail(TripOut):
+    plan_version: int
     booking: BookingLinks
     my_role: TripRole
     days: list[DayOut]

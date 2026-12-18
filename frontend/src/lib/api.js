@@ -59,3 +59,11 @@ export function assetUrl(path) {
   const apiOrigin = API_URL.replace(/\/api\/v1\/?$/, '')
   return `${apiOrigin}${path.startsWith('/') ? path : `/${path}`}`
 }
+
+export function writeTrip(path, method, data, version, scope = 'Plan') {
+  return api(path, {
+    method,
+    headers: { ['X-' + scope + '-Version']: String(version) },
+    body: data === undefined ? undefined : JSON.stringify(data),
+  })
+}

@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import Depends, Path
+from fastapi import Depends, Header, Path
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -72,3 +72,30 @@ def require_trip_role(min_role: TripRole):
 ViewerAccess = Annotated[TripAccess, Depends(require_trip_role(TripRole.viewer))]
 EditorAccess = Annotated[TripAccess, Depends(require_trip_role(TripRole.editor))]
 OwnerAccess = Annotated[TripAccess, Depends(require_trip_role(TripRole.owner))]
+
+
+def versioned_write(role: TripRole, *, budget: bool = False):
+    field = "budget_version" if budget else "plan_version"
+    header = "X-Budget-Version" if budget else "X-Plan-Version"
+
+    def check(
+        db: DbSession,
+        access: Annotated[TripAccess, Depends(require_trip_role(role))],
+        expected: Annotated[int | None, Header(alias=header, ge=1)] = None,
+    ) -> TripAccess:
+        # Keep the lock through commit. Re-read after waiting for any concurrent writer.
+        db.refresh(access.trip, with_for_update=True)
+        version = getattr(access.trip, field)
+        if expected is not None and version != expected:
+            item = "Бюджет" if budget else "План"
+            raise ApiError(409, "version_conflict", f"{item} уже изменился. Проверь обновления перед сохранением.")
+        setattr(access.trip, field, version + 1)
+        db.flush()
+        return access
+
+    return check
+
+
+PlanEditor = Annotated[TripAccess, Depends(versioned_write(TripRole.editor))]
+PlanOwner = Annotated[TripAccess, Depends(versioned_write(TripRole.owner))]
+BudgetEditor = Annotated[TripAccess, Depends(versioned_write(TripRole.editor, budget=True))]

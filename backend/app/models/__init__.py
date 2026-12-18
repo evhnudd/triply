@@ -59,6 +59,9 @@ class User(Base):
 class Trip(Base):
     __tablename__ = "trips"
 
+    plan_version: Mapped[int] = mapped_column(BigInteger, server_default="1")
+    budget_version: Mapped[int] = mapped_column(BigInteger, server_default="1")
+
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     title: Mapped[str] = mapped_column(String(120))
     description: Mapped[str | None] = mapped_column(Text)
@@ -206,6 +209,22 @@ class ExpenseShare(Base):
     trip_id: Mapped[int] = mapped_column(BigInteger)
     user_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     amount: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+
+
+class Settlement(Base):
+    __tablename__ = "settlements"
+    __table_args__ = (
+        ForeignKeyConstraint(["trip_id", "from_user_id"], ["trip_members.trip_id", "trip_members.user_id"]),
+        ForeignKeyConstraint(["trip_id", "to_user_id"], ["trip_members.trip_id", "trip_members.user_id"]),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    trip_id: Mapped[int] = mapped_column(ForeignKey("trips.id", ondelete="CASCADE"))
+    from_user_id: Mapped[int] = mapped_column(BigInteger)
+    to_user_id: Mapped[int] = mapped_column(BigInteger)
+    amount: Mapped[Decimal] = mapped_column(Numeric(20, 2))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
 
 class CityCostProfile(Base):
     __tablename__ = "city_cost_profiles"

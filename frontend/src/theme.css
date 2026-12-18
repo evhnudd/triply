@@ -578,3 +578,37 @@
   .travel-search a { flex: 1 1 145px; padding-inline: .5rem; font-size: .95rem; }
   .travel-search a svg:last-child { display: none; }
 }
+
+.plan-sync, .activity-meta, .activity-meta span, .split-modes, .share-row {
+  display: flex; align-items: center; gap: .6rem; flex-wrap: wrap;
+}
+.detail-toolbar { flex-wrap: wrap; }
+.plan-sync { margin-left: auto; justify-content: flex-end; }
+.plan-sync .eyebrow { margin: 0; color: var(--surface-muted); }
+.plan-notice:not(:empty) {
+  position: fixed; bottom: 1.35rem; left: 50%; transform: translateX(-50%); z-index: 1100;
+  background: var(--accent); color: var(--on-accent); padding: .85rem 1.4rem; border-radius: 2rem;
+  box-shadow: var(--shadow); font-weight: 600; pointer-events: none; text-align: center;
+}
+.trip-detail .plan-sync .text-action, .trip-detail .text-action.plan-place, .trip-form-dialog .text-action {
+  color: var(--accent); min-height: 40px; padding: .35rem 0;
+}
+.trip-detail .leaflet-popup-content .plan-place { color: #176253; display: flex; }
+.trip-detail .activity-main { min-width: min(10rem, 100%); overflow-wrap: anywhere; }
+.trip-detail .activity-main p { font-size: .92rem; white-space: pre-line; }
+.trip-detail .activity-main .text-action { padding-left: 0; min-height: 38px; }
+.activity-meta span { gap: .2rem; }
+.trip-form-dialog .field select, .trip-form-dialog .field { min-width: 0; max-width: 100%; }
+.budget-form .share-fields { padding: 1rem; border-color: var(--surface-line); }
+.budget-form [role=alert] { grid-column: 1/-1; color: var(--error); }
+.split-modes { margin-bottom: .65rem; }
+.split-modes button {
+  padding: .6rem .9rem; border: 1px solid var(--surface-line); border-radius: 12px;
+  background: var(--surface); color: var(--surface-ink); font: inherit; font-weight: 600;
+}
+.split-modes button[aria-pressed=true] { color: var(--on-accent); background: var(--accent); }
+.share-row { max-width: 32rem; justify-content: space-between; padding-block: .35rem; min-height: 42px; }
+.share-row .field { width: min(100%, 10rem); }
+.share-row .budget-check { overflow-wrap: anywhere; margin: 0; gap: .6rem; }
+.share-row input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); }
+.share-fields small { font-size: .95rem; color: var(--surface-muted); }

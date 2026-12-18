@@ -4,11 +4,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { MapContainer, Marker, Polyline, Popup, TileLayer, useMap, useMapEvents } from 'react-leaflet'
 import L from 'leaflet'
-import { ArrowLeft, CalendarDays, Check, Clock3, GripVertical, MapPin, Plus, Search, Trash2, Users, X } from 'lucide-react'
-import { api } from '../lib/api'
+import { ArrowLeft, CalendarDays, Check, Clock3, GripVertical, MapPin, Plus, RefreshCw, Search, Trash2, Users, X } from 'lucide-react'
+import { api, writeTrip } from '../lib/api'
 import { categoryLabel, formatDateRange } from '../lib/format'
 import Header from '../components/Header'
 import TripFormModal from '../components/TripFormModal'
+import ActivityDialog from '../components/ActivityDialog'
 import TripBudget from '../components/TripBudget'
 import TripRoute from '../components/TripRoute'
 import TripMembers, { roles } from '../components/TripMembers'
@@ -87,13 +88,15 @@ function TripWorkspace({ tripId }) {
   const [searched, setSearched] = useState(false)
   const [activeDay, setActiveDay] = useState(null)
   const [visibleDayCount, setVisibleDayCount] = useState(5)
-  const [activityDraft, setActivityDraft] = useState({ title: '', start_time: '', note: '' })
-  const [addingActivity, setAddingActivity] = useState(false)
+  const [activityDraft, setActivityDraft] = useState(null)
+  const [notice, setNotice] = useState('')
+  const [refreshing, setRefreshing] = useState(false)
+  const lastVersion = useRef(null)
   const [placeDraft, setPlaceDraft] = useState(null)
   const [placeName, setPlaceName] = useState('')
   const [placeCategory, setPlaceCategory] = useState('sight')
   const [busy, setBusy] = useState(false)
-  const [editTrip, setEditTrip] = useState(false)
+  const [editTrip, setEditTrip] = useState(null)
   const [confirmDialog, setConfirmDialog] = useState(null)
 
   const load = useCallback(async () => {
@@ -102,6 +105,15 @@ function TripWorkspace({ tripId }) {
     try {
       const detail = await api(path)
       if (version !== loadVersion.current) return
+      if (lastVersion.current !== null && lastVersion.current !== detail.plan_version) {
+        setNotice('План обновлён')
+        setRoute(null)
+        setSelectedLeg(null)
+        dragged.current = null
+        setDropTarget('')
+      }
+      lastVersion.current = detail.plan_version
+      setMapDay(id => detail.days.some(day => day.id === Number(id)) ? id : '')
       setTrip(detail)
       setLoadError('')
       setLoading(false)
@@ -130,7 +142,7 @@ function TripWorkspace({ tripId }) {
           setBudget({ summary, expenses })
         }
       }
-      if (version === loadVersion.current) setSectionError('')
+      if (version === loadVersion.current) { setSectionError(''); return true }
     } catch (e) {
       if (version === loadVersion.current) setSectionError(e.message)
     }
@@ -149,6 +161,40 @@ function TripWorkspace({ tripId }) {
       document.removeEventListener('visibilitychange', refreshVisible)
     }
   }, [load, tab])
+
+  useEffect(() => {
+    if (!notice) return
+    const timeout = setTimeout(() => setNotice(''), 5500)
+    return () => clearTimeout(timeout)
+  }, [notice])
+
+  async function refreshPlan() {
+    setRefreshing(true)
+    setNotice('')
+    const before = lastVersion.current
+    if (await load() && before === lastVersion.current) setNotice('Данные актуальны')
+    setRefreshing(false)
+  }
+
+  async function writePlan(suffix, method, data, version = trip.plan_version) {
+    try {
+      return await writeTrip(path + suffix, method, data, version)
+    } catch (failure) {
+      if (failure.code === 'version_conflict') await load()
+      throw failure
+    }
+  }
+
+  async function changePlan(suffix, method, data) {
+    if (busy || !editable) return
+    setBusy(true)
+    setError('')
+    try {
+      await writePlan(suffix, method, data)
+      await load()
+    } catch (failure) { setError(failure.message) }
+    finally { setBusy(false) }
+  }
 
   const features = useMemo(() => (geo?.features || []).filter(feature =>
     !mapDay || feature.properties.day_id === Number(mapDay)
@@ -222,7 +268,10 @@ function TripWorkspace({ tripId }) {
     setError('')
     setBusy(true)
     try {
-      await api(`/trips/${tripId}/places`, { method: 'POST', body: JSON.stringify({ name: candidate.name, address: candidate.address, lat: candidate.lat, lng: candidate.lng, category: candidate.category || 'other', source: candidate.source || 'manual', external_id: candidate.external_id || null }) })
+      await writePlan('/places', 'POST', {
+        name: candidate.name, address: candidate.address, lat: candidate.lat, lng: candidate.lng,
+        category: candidate.category || 'other', source: candidate.source || 'manual', external_id: candidate.external_id || null,
+      })
       if (candidate.id === mapDraftVersion.current) {
         ++mapDraftVersion.current
         setPlaceDraft(null)
@@ -272,17 +321,43 @@ function TripWorkspace({ tripId }) {
     await savePlace({ ...placeDraft, name: placeName.trim(), category: placeCategory })
   }
 
-  async function createActivity(event) {
-    event.preventDefault()
-    if (busy) return
-    if (!activityDraft.title.trim()) { setError('Укажи название активности.'); return }
+  function openActivity(activity = null, place = null) {
     setError('')
+    setActivityDraft({ activity, place, dayId: Number(mapDay) || day?.id, version: trip.plan_version })
+  }
+
+  async function saveActivity(fields) {
+    const id = activityDraft.activity?.id
     setBusy(true)
     try {
-      await api(`/trips/${tripId}/activities`, { method: 'POST', body: JSON.stringify({ title: activityDraft.title.trim(), day_id: day.id, place_id: Number(activityDraft.place_id) || null, estimated_cost: activityDraft.estimated_cost || null, start_time: activityDraft.start_time || null, note: activityDraft.note || null }) })
-      setActivityDraft({ title: '', start_time: '', note: '' }); setAddingActivity(false); await load()
-    } catch (e) { setError(e.message) }
-    finally { setBusy(false) }
+      await writePlan(id ? '/activities/' + id : '/activities', id ? 'PATCH' : 'POST', fields)
+      setActivityDraft(null)
+      if (fields.day_id) {
+        setActiveDay(fields.day_id)
+        if (!visibleDays.some(d => d.id === fields.day_id)) setVisibleDayCount(trip.days.length)
+      }
+      if (tab === 'map') setTab('itinerary')
+      else await load()
+    } finally { setBusy(false) }
+  }
+
+  function activityInfo(activity) {
+    const place = trip.places.find(p => p.id === activity.place_id)
+    return <div className="activity-main">
+      {activity.start_time && <span className="activity-time"><Clock3 size={13} />{activity.start_time.slice(0, 5)}</span>}
+      <h3>{activity.title}</h3>
+      {(place || activity.estimated_cost != null) && <p className="activity-meta">
+        {place && <span><MapPin size={14} /> {place.name}</span>}
+        {activity.estimated_cost != null && <span>≈ {Number(activity.estimated_cost).toLocaleString('ru-RU')} ₽</span>}
+      </p>}
+      {activity.note && <p>{activity.note}</p>}
+      {editable && <button className="text-action" disabled={busy} onClick={() => openActivity(activity)}>Изменить</button>}
+    </div>
+  }
+
+  function planPlace(place) {
+    return editable && place && <button type="button" className="text-action plan-place" disabled={busy}
+      onClick={() => openActivity(null, place)}>Добавить в план</button>
   }
 
   function dropZone(type, id) {
@@ -322,24 +397,11 @@ function TripWorkspace({ tripId }) {
     const target = index + offset
     const [id] = ids.splice(index, 1)
     ids.splice(target, 0, id)
-    setBusy(true)
-    try {
-      await api(path + '/days/' + day.id + '/order', { method: 'PUT', body: JSON.stringify({ activity_ids: ids }) })
-      await load()
-    } catch (e) { setError(e.message) }
-    finally { setBusy(false) }
+    await changePlan('/days/' + day.id + '/order', 'PUT', { activity_ids: ids })
   }
 
-  async function moveActivity(activity, destination) {
-    setBusy(true)
-    setError('')
-    try {
-      await api(path + '/activities/' + activity.id, {
-        method: 'PATCH', body: JSON.stringify({ day_id: destination ? Number(destination) : null }),
-      })
-      await load()
-    } catch (e) { setError(e.message) }
-    finally { setBusy(false) }
+  function moveActivity(activity, destination) {
+    return changePlan('/activities/' + activity.id, 'PATCH', { day_id: Number(destination) || null })
   }
 
   function dayPicker(activity) {
@@ -350,32 +412,29 @@ function TripWorkspace({ tripId }) {
     </select>
   }
 
-  async function toggleActivity(activity) {
-    try { await api(`/trips/${tripId}/activities/${activity.id}`, { method: 'PATCH', body: JSON.stringify({ is_done: !activity.is_done }) }); await load() }
-    catch (e) { setError(e.message) }
+  function toggleActivity(activity) {
+    return changePlan('/activities/' + activity.id, 'PATCH', { is_done: !activity.is_done })
   }
-  async function deleteActivity(activityId) {
-    askConfirm('Удалить эту активность?', async () => {
-      try { await api(`/trips/${tripId}/activities/${activityId}`, { method: 'DELETE' }); await load() }
-      catch (e) { setError(e.message) }
-    })
+
+  function deleteActivity(activityId) {
+    askConfirm('Удалить эту активность?', () => changePlan('/activities/' + activityId, 'DELETE'))
   }
+
   async function updateTrip(data) {
-    await api(`/trips/${tripId}`, { method: 'PATCH', body: JSON.stringify(data) })
-    setEditTrip(false)
+    await writePlan('', 'PATCH', data, editTrip.plan_version)
+    setEditTrip(null)
     await load()
   }
-  async function deleteTrip() {
+
+  function deleteTrip() {
     askConfirm('Удалить поездку целиком? Все её дни, места и активности будут удалены.', async () => {
-      try { await api(`/trips/${tripId}`, { method: 'DELETE' }); navigate('/', { replace: true }) }
+      try { await writePlan('', 'DELETE'); navigate('/', { replace: true }) }
       catch (e) { setError(e.message) }
     })
   }
-  async function deletePlace(placeId) {
-    askConfirm('Удалить место с карты?', async () => {
-      try { await api(`/trips/${tripId}/places/${placeId}`, { method: 'DELETE' }); await load() }
-      catch (e) { setError(e.message) }
-    })
+
+  function deletePlace(placeId) {
+    askConfirm('Удалить место с карты?', () => changePlan('/places/' + placeId, 'DELETE'))
   }
 
   if (loading) return <div className="app-shell"><Header /><div className="page-loader"><span className="loader" />Открываем путешествие</div></div>
@@ -390,24 +449,29 @@ function TripWorkspace({ tripId }) {
       <Link to="/" className="back-link"><ArrowLeft size={15} /> Все путешествия</Link>
       <section className="trip-hero">
         <TripCover trip={trip} />
-        <div className="trip-hero__content"><p className="eyebrow">{trip.destination_name}</p><h1>{trip.title}</h1>{trip.origin && <p>{trip.origin} → {trip.destination_name}</p>}{trip.description && trip.description !== 'Город отправления — ' + trip.origin && <p>{trip.description}</p>}<div className="trip-hero__meta"><span><CalendarDays size={15} />{formatDateRange(trip.start_date, trip.end_date)}</span><span><Users size={15} />Путешественники: {trip.travelers_count}</span><span>Дней: {trip.days_count || trip.days.length}</span>{trip.my_role === 'owner' && <div className="trip-hero__actions"><button className="trip-edit" onClick={() => setEditTrip(true)}>Изменить поездку</button><button className="trip-delete" onClick={deleteTrip}><Trash2 size={14} /> Удалить</button></div>}</div></div>
+        <div className="trip-hero__content"><p className="eyebrow">{trip.destination_name}</p><h1>{trip.title}</h1>{trip.origin && <p>{trip.origin} → {trip.destination_name}</p>}{trip.description && trip.description !== 'Город отправления — ' + trip.origin && <p>{trip.description}</p>}<div className="trip-hero__meta"><span><CalendarDays size={15} />{formatDateRange(trip.start_date, trip.end_date)}</span><span><Users size={15} />Путешественники: {trip.travelers_count}</span><span>Дней: {trip.days_count || trip.days.length}</span>{trip.my_role === 'owner' && <div className="trip-hero__actions"><button className="trip-edit" onClick={() => setEditTrip(trip)}>Изменить поездку</button><button className="trip-delete" onClick={deleteTrip}><Trash2 size={14} /> Удалить</button></div>}</div></div>
       </section>
       <BookingLinks trip={trip} booking={trip.booking} />
       {loadError && <SectionStatus error={loadError} retry={load} />}
       {error && <div className="inline-error" role="alert">{error}<button aria-label="Закрыть сообщение" onClick={() => setError('')}><X size={14} /></button></div>}
       <div className="detail-toolbar"><div className="detail-tabs"><button aria-pressed={tab === 'itinerary'} className={tab === 'itinerary' ? 'is-active' : ''} onClick={() => setTab('itinerary')}>План поездки</button><button aria-pressed={tab === 'map'} className={tab === 'map' ? 'is-active' : ''} onClick={() => { if (tab !== 'map') { setRoute(null); setSelectedLeg(null) }; setTab('map') }}>Карта и места</button>
         <button aria-pressed={tab === 'members'} className={tab === 'members' ? 'is-active' : ''} onClick={() => setTab('members')}>Участники</button>
-        <button aria-pressed={tab === 'budget'} className={tab === 'budget' ? 'is-active' : ''} onClick={() => setTab('budget')}>Бюджет</button></div><span className="eyebrow">{roles[trip.my_role]}</span></div>
+        <button aria-pressed={tab === 'budget'} className={tab === 'budget' ? 'is-active' : ''} onClick={() => setTab('budget')}>Бюджет</button></div>
+        <div className="plan-sync">
+          <span className="eyebrow">{roles[trip.my_role]}</span>
+          <button type="button" className="text-action" onClick={refreshPlan} disabled={refreshing || busy}>
+            <RefreshCw size={16} />{refreshing ? 'Обновляем…' : 'Обновить'}
+          </button>
+        </div>
+      </div>
+      <div role="status" className="plan-notice">{notice}</div>
 
       {sectionError && <SectionStatus error={sectionError} retry={load} />}
       {tab === 'members' ? (members ? <TripMembers key={tripId} path={path} members={members} owner={trip.my_role === 'owner'} refresh={load} /> : !sectionError && <SectionStatus>Загружаем участников…</SectionStatus>)
         : tab === 'budget' ? (budget && members ? <TripBudget key={tripId} path={path + '/budget'} members={members} activities={[...trip.days.flatMap((day) => day.activities), ...trip.unassigned]} budget={budget} editable={editable} refresh={load} /> : !sectionError && <SectionStatus>Загружаем бюджет…</SectionStatus>)
         : tab === 'itinerary' ? <div className="itinerary-layout">
-        <aside className="day-rail"><h2>По дням</h2>{visibleDays.map((item) => <button key={item.id} {...dropZone('day', item.id)} className={`day-choice ${activeDay === item.id ? 'is-active' : ''}`} aria-pressed={activeDay === item.id} onClick={() => { setActiveDay(item.id); setAddingActivity(false) }}><span className="day-choice__number">{String(item.day_number).padStart(2, '0')}</span><span><strong>{item.title || `День ${item.day_number}`}</strong><small>{new Date(`${item.day_date}T00:00:00`).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })}</small></span></button>)}{visibleDayCount < trip.days.length && <button className="day-add-more" onClick={() => { const next = trip.days[visibleDayCount]; setVisibleDayCount(trip.days.length); if (next) setActiveDay(next.id) }}><Plus size={15} /> Все дни</button>}</aside>
-        <section className="day-content">{day ? <><div className="day-content__heading"><div><p className="eyebrow">{new Date(`${day.day_date}T00:00:00`).toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' })}</p><h2>{day.title || `День ${day.day_number}`}</h2></div>{editable && <button className="button button--primary" aria-expanded={addingActivity} onClick={() => setAddingActivity(!addingActivity)}>{addingActivity ? <X size={16} /> : <Plus size={16} />}{addingActivity ? 'Закрыть форму' : 'Добавить активность'}</button>}</div>
-          {editable && addingActivity && <form className="activity-add" onSubmit={createActivity}><input required value={activityDraft.title} onChange={(e) => setActivityDraft({ ...activityDraft, title: e.target.value })} aria-label="Название активности" placeholder="Например, прогулка по старому городу" /><input aria-label="Время начала" type="time" value={activityDraft.start_time} onChange={(e) => setActivityDraft({ ...activityDraft, start_time: e.target.value })} /><input value={activityDraft.note} onChange={(e) => setActivityDraft({ ...activityDraft, note: e.target.value })} aria-label="Заметка" placeholder="Заметка (необязательно)" />
-          <label className="field">Место<select value={activityDraft.place_id || ''} onChange={(e) => setActivityDraft({ ...activityDraft, place_id: e.target.value })}><option value="">Без места</option>{trip.places.map((place) => <option value={place.id} key={place.id}>{place.name}</option>)}</select></label>
-          <label className="field">Оценка, ₽<input type="number" step="0.01" min="0" value={activityDraft.estimated_cost || ''} onChange={(e) => setActivityDraft({ ...activityDraft, estimated_cost: e.target.value })} /></label><button className="button button--light" disabled={busy}>Добавить</button></form>}
+        <aside className="day-rail"><h2>По дням</h2>{visibleDays.map((item) => <button key={item.id} {...dropZone('day', item.id)} className={`day-choice ${activeDay === item.id ? 'is-active' : ''}`} aria-pressed={activeDay === item.id} onClick={() => { setActiveDay(item.id) }}><span className="day-choice__number">{String(item.day_number).padStart(2, '0')}</span><span><strong>{item.title || `День ${item.day_number}`}</strong><small>{new Date(`${item.day_date}T00:00:00`).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })}</small></span></button>)}{visibleDayCount < trip.days.length && <button className="day-add-more" onClick={() => { const next = trip.days[visibleDayCount]; setVisibleDayCount(trip.days.length); if (next) setActiveDay(next.id) }}><Plus size={15} /> Все дни</button>}</aside>
+        <section className="day-content">{day ? <><div className="day-content__heading"><div><p className="eyebrow">{new Date(`${day.day_date}T00:00:00`).toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' })}</p><h2>{day.title || `День ${day.day_number}`}</h2></div>{editable && <button className="button button--primary" disabled={busy} onClick={() => openActivity()}><Plus size={16} />Добавить активность</button>}</div>
           {day.activities.length ? <div className="activity-list">{day.activities.map((activity, index) => <article className={`activity-row ${activity.is_done ? 'activity-row--done' : ''}`} key={activity.id}
             {...dropZone('activity', activity.id)}
             draggable={editable && !busy}
@@ -418,7 +482,7 @@ function TripWorkspace({ tripId }) {
             }}
             onDragEnd={() => { dragged.current = null; setDropTarget('') }}>
             {editable && <span className="grip" title="Перетащи на другую активность или на день"><GripVertical size={18} /></span>}
-            <button className="activity-check" onClick={() => toggleActivity(activity)} disabled={!editable} aria-pressed={activity.is_done} aria-label="Отметить выполненным">{activity.is_done && <Check size={14} />}</button><span className="activity-index">{String(index + 1).padStart(2, '0')}</span><div className="activity-main">{activity.start_time && <span className="activity-time"><Clock3 size={13} />{activity.start_time.slice(0, 5)}</span>}<h3>{activity.title}</h3>{activity.note && <p>{activity.note}</p>}</div>{editable && <div className="activity-order">{dayPicker(activity)}
+            <button className="activity-check" onClick={() => toggleActivity(activity)} disabled={!editable || busy} aria-pressed={activity.is_done} aria-label="Отметить выполненным">{activity.is_done && <Check size={14} />}</button><span className="activity-index">{String(index + 1).padStart(2, '0')}</span>{activityInfo(activity)}{editable && <div className="activity-order">{dayPicker(activity)}
             <button type="button" className="icon-button" disabled={busy || index === 0} onClick={() => reorderActivity(index, -1)} aria-label="Поднять активность">↑</button>
             <button type="button" className="icon-button" disabled={busy || index === day.activities.length - 1} onClick={() => reorderActivity(index, 1)} aria-label="Опустить активность">↓</button>
             <button className="icon-button activity-delete" onClick={() => deleteActivity(activity.id)} aria-label="Удалить"><Trash2 size={16} /></button></div>}</article>)}</div> : <div className="day-empty"><h3>День пока свободен</h3></div>}
@@ -426,12 +490,12 @@ function TripWorkspace({ tripId }) {
           {trip.unassigned.length > 0 && <section className="trip-panel unassigned-activities">
             <h3>Без дня</h3>
             {trip.unassigned.map((activity) => <div className="trip-panel-row" key={activity.id}>
-              <strong>{activity.title}</strong>{editable && <>{dayPicker(activity)}
+              {activityInfo(activity)}{editable && <>{dayPicker(activity)}
                 <button className="icon-button" onClick={() => deleteActivity(activity.id)} aria-label={`Удалить: ${activity.title}`}><Trash2 size={16} /></button></>}
             </div>)}
           </section>}
         </section>
-      </div> : <TripRoute key={tripId} trip={trip} onRoute={(value) => { setSelectedLeg(null); setRoute(value) }}
+      </div> : <TripRoute key={trip.plan_version} trip={trip} onRoute={(value) => { setSelectedLeg(null); setRoute(value) }}
         day={mapDay} setDay={setMapDay} onSelectLeg={showLeg} selectedLeg={selectedLeg}>
       <div className="map-workspace">
         <aside className="map-sidebar"><div className="map-sidebar__head"><div><h2>Точки маршрута</h2></div><span className="place-count">{trip.places.length}</span></div>
@@ -440,13 +504,15 @@ function TripWorkspace({ tripId }) {
           {searched && results.length === 0 && <p className="map-hint" role="status">Ничего не найдено. Попробуй добавить город к запросу.</p>}
           {results.length > 0 && <div className="search-results">{results.map((result, index) => <button key={`${result.external_id || result.name}-${index}`} onClick={() => savePlace(result)} disabled={busy}><MapPin size={16} /><span><strong>{result.name}</strong><small>{result.address || categoryLabel(result.category)}</small></span><Plus size={15} /></button>)}</div>}
           <p className="map-hint">Найди место через поиск или нажми прямо на карту, чтобы добавить точку.</p></>}
-          <div className="place-list">{trip.places.map((place, index) => <article className="place-row" key={place.id}><span className="place-row__number">{String(index + 1).padStart(2, '0')}</span><div><strong>{place.name}</strong><small>{place.address || categoryLabel(place.category)}</small></div>{editable && <button className="icon-button" onClick={() => deletePlace(place.id)} aria-label="Удалить место"><Trash2 size={14} /></button>}</article>)}</div>
+          <div className="place-list">{trip.places.map((place, index) => <article className="place-row" key={place.id}><span className="place-row__number">{String(index + 1).padStart(2, '0')}</span><div><strong>{place.name}</strong><small>{place.address || categoryLabel(place.category)}</small>{planPlace(place)}</div>{editable && <button className="icon-button" onClick={() => deletePlace(place.id)} aria-label="Удалить место"><Trash2 size={14} /></button>}</article>)}</div>
           {editable && placeDraft && <form className="place-draft" onSubmit={addPlaceFromMap}><button type="button" className="place-draft__close" onClick={() => { ++mapDraftVersion.current; setPlaceDraft(null) }}><X size={14} /></button><p className="eyebrow">Новая точка</p><label className="field">Название<input value={placeName} onChange={(e) => setPlaceName(e.target.value)} required /></label><label className="field">Категория<select value={placeCategory} onChange={(e) => setPlaceCategory(e.target.value)}>{categoryOptions.map((option) => <option value={option} key={option}>{categoryLabel(option)}</option>)}</select></label><button className="button button--light" disabled={busy}>Сохранить точку</button></form>}
         </aside>
-        <div className="map-canvas" ref={mapCanvas}><MapContainer key={tripId} center={center ? [center[1], center[0]] : [46.0, 9.2]} zoom={center ? 11 : 5} scrollWheelZoom zoomAnimation={false} className="leaflet-map"><TileLayer attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" /><MapClick onPick={pickMapPoint} />{route ? <RouteView points={routeFocus} /> : <FitMap center={center} features={features} />}{features.map((feature) => <Marker key={`${feature.properties.kind}-${feature.properties.activity_id || feature.properties.place_id}`} position={[feature.geometry.coordinates[1], feature.geometry.coordinates[0]]} icon={markerIcon(feature.properties.day_number)}><Popup>{feature.properties.day_number && <div>День {feature.properties.day_number}</div>}<strong>{feature.properties.title}</strong><br /><small>{feature.properties.place_name}</small></Popup></Marker>)}{editable && placeDraft && <Marker position={[placeDraft.lat, placeDraft.lng]} icon={markerIcon(null)} draggable eventHandlers={{ dragend: moveDraftPoint }}><Popup>Новая точка · можно перетащить</Popup></Marker>}{route ? <Polyline positions={routeLine} pathOptions={{ color: '#126254', weight: 5, dashArray: route.geometry_estimated ? '7 8' : undefined }} /> : Object.entries(routes).map(([id, points]) => points.length > 1 && <Polyline key={id} positions={points} pathOptions={{ color: dayColor(trip.days.find(d => d.id === Number(id))?.day_number), weight: 3, opacity: .95, dashArray: '7 8' }} />)}</MapContainer><div className="map-overlay-label"><span className="live-dot" /> Цифра на метке — день поездки</div></div>
+        <div className="map-canvas" ref={mapCanvas}><MapContainer key={tripId} center={center ? [center[1], center[0]] : [46.0, 9.2]} zoom={center ? 11 : 5} scrollWheelZoom zoomAnimation={false} className="leaflet-map"><TileLayer attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" /><MapClick onPick={pickMapPoint} />{route ? <RouteView points={routeFocus} /> : <FitMap center={center} features={features} />}{features.map((feature) => <Marker key={`${feature.properties.kind}-${feature.properties.activity_id || feature.properties.place_id}`} position={[feature.geometry.coordinates[1], feature.geometry.coordinates[0]]} icon={markerIcon(feature.properties.day_number)}><Popup>{feature.properties.day_number && <div>День {feature.properties.day_number}</div>}<strong>{feature.properties.title}</strong><br /><small>{feature.properties.place_name}</small>{planPlace(trip.places.find(p => p.id === feature.properties.place_id))}</Popup></Marker>)}{editable && placeDraft && <Marker position={[placeDraft.lat, placeDraft.lng]} icon={markerIcon(null)} draggable eventHandlers={{ dragend: moveDraftPoint }}><Popup>Новая точка · можно перетащить</Popup></Marker>}{route ? <Polyline positions={routeLine} pathOptions={{ color: '#126254', weight: 5, dashArray: route.geometry_estimated ? '7 8' : undefined }} /> : Object.entries(routes).map(([id, points]) => points.length > 1 && <Polyline key={id} positions={points} pathOptions={{ color: dayColor(trip.days.find(d => d.id === Number(id))?.day_number), weight: 3, opacity: .95, dashArray: '7 8' }} />)}</MapContainer><div className="map-overlay-label"><span className="live-dot" /> Цифра на метке — день поездки</div></div>
       </div></TripRoute>}
     </main>
-    {editTrip && <TripFormModal initialTrip={trip} onClose={() => setEditTrip(false)} onCreate={updateTrip} />}
+    {activityDraft && editable && <ActivityDialog key={activityDraft.version} trip={trip} draft={activityDraft}
+      onClose={latest => latest ? openActivity(latest) : setActivityDraft(null)} onSave={saveActivity} busy={busy} />}
+    {editTrip && <TripFormModal initialTrip={editTrip} onClose={() => setEditTrip(null)} onCreate={updateTrip} />}
     {confirmDialog && <div className="modal-backdrop confirm-backdrop" onMouseDown={(e) => e.target === e.currentTarget && setConfirmDialog(null)}><section className="modal-panel confirm-panel" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title"><h2 id="confirm-title" className="modal-title">Подтверждение</h2><p className="muted confirm-message">{confirmDialog.message}</p><div className="form-actions"><button className="button button--ghost" onClick={() => setConfirmDialog(null)}>Отмена</button><button className="button button--danger" onClick={async () => { const action = confirmDialog.onConfirm; setConfirmDialog(null); await action() }}>Удалить</button></div></section></div>}
   </div>
 }
